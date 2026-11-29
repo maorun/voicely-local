@@ -183,6 +183,15 @@ No open entry.
 - **Goal:** Add an automatic option that uses the Whisper language detection, and return the detected language with the transcript. Select the cleanup rules from the detected language, and show the language in the history entry.
 - **Acceptance test:** An English dictation with the automatic option returns `en` and applies the English cleanup rules. The fixed options keep their behavior.
 
+### Learn from user corrections with a local Hindsight memory
+
+- **Rank:** Feature model. Total 20/40 (dictation 7, privacy 5, harmony 4, safety 4). Effort M. Estimate.
+- **Area:** feature, llm, history, privacy.
+- **Code:** `src/App.tsx` (transcript evaluation with `polishTranscript` and `rewrite_local`), `src-tauri/src/lib.rs` (`rewrite_local`, `rewrite_instruction`), `src/history.ts`.
+- **Problem:** The evaluation and the improvement of a dictation use fixed rules and the personal dictionary only. The app does not learn from the edits that the user makes after a dictation, so the same wrong word or style comes back.
+- **Goal:** Add an optional connection to a self-hosted Hindsight memory server. Accept a loopback address only, and keep the option off by default. After the user edits a dictation, retain the pair of polished text and edited text in a local memory bank. Before the `correct` action and before a rewrite, recall the related memories and add them to the instruction as examples. Limit the recall length, and use the memories as data, not as instructions. Add an action that deletes the memory bank. When the server is not available, continue with the current rules and show no error in the dictation path.
+- **Acceptance test:** A unit test rejects a non-loopback server address. With the option on, a correction that the user made once appears in the instruction of the next rewrite. With the option off or the server stopped, a dictation gives the same result as before and sends no request.
+
 ### Measure the model speed in the diagnostics view
 
 - **Rank:** Feature model. Total 18/40 (dictation 4, privacy 6, harmony 5, safety 3). Effort S. Estimate.
