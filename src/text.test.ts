@@ -49,4 +49,27 @@ describe("polishTranscript", () => {
     expect(polishTranscript("treffen in new  york punkt", "neutral", "light", dict)).toBe("Treffen in New York.");
     expect(polishTranscript("new  york komma gut punkt", "neutral", "light", dict)).toBe("New York, gut.");
   });
+
+  it("applies English punctuation rules when language is en", () => {
+    expect(polishTranscript("please add a comma here then stop", "neutral", "light", "", "en")).toBe("Please add a, here then stop.");
+    expect(polishTranscript("hello period new paragraph next line question mark", "neutral", "light", "", "en")).toBe("Hello.\n\nNext line?");
+    expect(polishTranscript("item one colon first Apples second Pears", "neutral", "light", "", "en")).toBe("Item one:\n• Apples\n• Pears");
+    expect(polishTranscript("word dash another hyphen word", "neutral", "light", "", "en")).toBe("Word — another-word.");
+  });
+
+  it("removes English fillers and false starts when language is en", () => {
+    expect(polishTranscript("um I like think uh this is good", "neutral", "standard", "", "en")).toBe("I like think this is good.");
+    expect(polishTranscript("no, we should start now", "neutral", "strong", "", "en")).toBe("We should start now.");
+    expect(polishTranscript("correction, this is better", "neutral", "strong", "", "en")).toBe("This is better.");
+  });
+
+  it("applies English tone transformations", () => {
+    expect(polishTranscript("hi there", "professional", "light", "", "en")).toBe("Dear Sir or Madam, there.");
+    expect(polishTranscript("thanks", "professional", "light", "", "en")).toBe("Thank you very much.");
+    expect(polishTranscript("dear sir or madam", "casual", "light", "", "en")).toBe("Hi.");
+  });
+
+  it("preserves German rules for language de when English words occur", () => {
+    expect(polishTranscript("add a comma here comma then stop", "neutral", "light", "", "de")).toBe("Add a comma here comma then stop.");
+  });
 });

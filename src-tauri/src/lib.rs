@@ -27,6 +27,8 @@ const WHISPER_MODELS: &[ModelSpec] = &[
 
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
 struct TranscriptionRequest { wav_base64: String, language: Option<String> }
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)] #[serde(rename_all = "camelCase")]
+struct TranscriptionResult { text: String, language: String }
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
 struct EngineStatus { ready: bool, message: String }
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
@@ -673,7 +675,7 @@ fn paste_into_active_app(app: AppHandle, restore_window: Option<bool>) -> Result
 }
 // Synchronous Tauri commands run on the main thread; `async` keeps Whisper and osascript calls off the UI thread.
 #[tauri::command(async)]
-fn transcribe_local(app: AppHandle, request: TranscriptionRequest) -> Result<String, String> {
+fn transcribe_local(app: AppHandle, request: TranscriptionRequest) -> Result<TranscriptionResult, String> {
     let audio = STANDARD.decode(request.wav_base64).map_err(|_| "Ungültige Audiodaten")?;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?; fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis();
@@ -696,8 +698,18 @@ fn transcribe_local(app: AppHandle, request: TranscriptionRequest) -> Result<Str
     let _ = fs::remove_file(&input);
     let result = transcription?;
     if !result.status.success() { return Err(String::from_utf8_lossy(&result.stderr).trim().to_string()); }
-    let text = String::from_utf8(result.stdout).map_err(|_| "Whisper lieferte ungültigen Text.")?;
-    if text.trim().is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); } Ok(text.trim().into())
+    let raw = String::from_utf8(result.stdout).map_err(|_| "Whisper lieferte ungültigen Text.")?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); }
+    if let Ok(parsed) = serde_json::from_str::<TranscriptionResult>(trimmed) {
+        if parsed.text.trim().is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); }
+        return Ok(parsed);
+    }
+    // Backward compatibility if raw string is returned
+    Ok(TranscriptionResult {
+        text: trimmed.to_string(),
+        language: request.language.unwrap_or_else(|| "de".to_string()),
+    })
 }
 
 fn migrate_legacy_macos_data() {

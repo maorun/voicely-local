@@ -1,5 +1,12 @@
+use serde::Serialize;
 use std::{env, fs};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+
+#[derive(Serialize)]
+struct WorkerResult<'a> {
+    text: &'a str,
+    language: &'a str,
+}
 
 fn wav_to_samples(data: &[u8]) -> Result<Vec<f32>, String> {
     if data.len() < 44 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" { return Err("Ungültiges WAV-Audioformat.".into()); }
@@ -22,11 +29,27 @@ fn main() -> Result<(), String> {
     let context = WhisperContext::new_with_params(&model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
     let mut state = context.create_state().map_err(|e| e.to_string())?;
     let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 }); parameters.set_n_threads(4); parameters.set_translate(false); parameters.set_temperature(0.0); parameters.set_suppress_blank(true); parameters.set_suppress_nst(true);
-    if language != "auto" { parameters.set_language(Some(&language)); }
+    if language == "auto" {
+        parameters.set_language(None);
+        parameters.set_detect_language(true);
+    } else {
+        parameters.set_language(Some(&language));
+    }
     let samples = wav_to_samples(&audio)?;
     if samples.is_empty() { return Err("Die Aufnahme enthielt keine Audiodaten. Bitte sprich etwas länger.".into()); }
     state.full(parameters, &samples).map_err(|e| format!("Lokale Transkription fehlgeschlagen: {e}"))?;
     let text = state.as_iter().filter_map(|segment| segment.to_str().ok()).collect::<Vec<_>>().join("");
     if text.trim().is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); }
-    print!("{}", text.trim()); Ok(())
+    let detected_language = if language != "auto" {
+        language.as_str()
+    } else {
+        let lang_id = state.full_lang_id_from_state();
+        whisper_rs::get_lang_str(lang_id).unwrap_or("de")
+    };
+    let output = WorkerResult {
+        text: text.trim(),
+        language: detected_language,
+    };
+    let json = serde_json::to_string(&output).map_err(|e| format!("Ergebnis konnte nicht formatiert werden: {e}"))?;
+    print!("{}", json); Ok(())
 }
