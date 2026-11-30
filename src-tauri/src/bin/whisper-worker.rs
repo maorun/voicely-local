@@ -22,9 +22,16 @@ fn wav_to_samples(data: &[u8]) -> Result<Vec<f32>, String> {
     Ok(samples.ok_or("WAV-Audiodaten fehlen.")?.chunks_exact(2).map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / i16::MAX as f32).collect())
 }
 
+/// Reads the optional fourth argument as the path of the prompt file and returns its trimmed text. A blank file means no prompt.
+fn initial_prompt(path: Option<String>) -> Result<Option<String>, String> {
+    let Some(path) = path else { return Ok(None) };
+    let text = fs::read_to_string(&path).map_err(|e| format!("Wörterbuch-Hinweis konnte nicht gelesen werden: {e}"))?;
+    Ok(Some(text.trim().to_string()).filter(|value| !value.is_empty()))
+}
+
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let model = args.next().ok_or("Modellpfad fehlt.")?; let input = args.next().ok_or("Audiopfad fehlt.")?; let language = args.next().unwrap_or_else(|| "auto".into());
+    let model = args.next().ok_or("Modellpfad fehlt.")?; let input = args.next().ok_or("Audiopfad fehlt.")?; let language = args.next().unwrap_or_else(|| "auto".into()); let prompt = initial_prompt(args.next())?;
     let audio = fs::read(input).map_err(|e| format!("Audio konnte nicht gelesen werden: {e}"))?;
     let context = WhisperContext::new_with_params(&model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
     let mut state = context.create_state().map_err(|e| e.to_string())?;
@@ -35,6 +42,7 @@ fn main() -> Result<(), String> {
     } else {
         parameters.set_language(Some(&language));
     }
+    if let Some(prompt) = prompt.as_deref() { parameters.set_initial_prompt(prompt); }
     let samples = wav_to_samples(&audio)?;
     if samples.is_empty() { return Err("Die Aufnahme enthielt keine Audiodaten. Bitte sprich etwas länger.".into()); }
     state.full(parameters, &samples).map_err(|e| format!("Lokale Transkription fehlgeschlagen: {e}"))?;
@@ -52,4 +60,22 @@ fn main() -> Result<(), String> {
     };
     let json = serde_json::to_string(&output).map_err(|e| format!("Ergebnis konnte nicht formatiert werden: {e}"))?;
     print!("{}", json); Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::initial_prompt;
+
+    #[test]
+    fn the_worker_reads_the_dictionary_prompt_from_the_request_file() {
+        let path = std::env::temp_dir().join(format!("voicely-worker-prompt-{}.txt", std::process::id()));
+        let argument = path.to_string_lossy().into_owned();
+        std::fs::write(&path, " Kubernetes, Voicely \n").expect("write prompt");
+        assert_eq!(initial_prompt(Some(argument.clone())).expect("read").as_deref(), Some("Kubernetes, Voicely"));
+        std::fs::write(&path, "  \n").expect("write blank prompt");
+        assert_eq!(initial_prompt(Some(argument.clone())).expect("read"), None);
+        let _ = std::fs::remove_file(&path);
+        assert!(initial_prompt(Some(argument)).is_err());
+        assert_eq!(initial_prompt(None).expect("none"), None);
+    }
 }

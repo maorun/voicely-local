@@ -7,7 +7,7 @@ import { isRegistered, register, unregister } from "@tauri-apps/plugin-global-sh
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openCapture, PRE_ROLL_SAMPLES, recordWav, type AudioProcessing, type Capture, type Recording } from "./audio";
 import { createClipboardPaster } from "./clipboard";
-import { polishTranscript, type ProcessingLevel } from "./text";
+import { buildWhisperPrompt, polishTranscript, type ProcessingLevel } from "./text";
 import { applyProfile, lookupProfile, sanitizeProfiles, type AppProfile } from "./appProfiles";
 import AppProfilesSettings from "./AppProfilesSettings";
 import Onboarding from "./Onboarding";
@@ -171,7 +171,7 @@ export default function App() {
       if (recordedSampleCount < 4_800) { setStatus("Die Aufnahme war zu kurz oder leer. Bitte sprich etwas länger."); setBusy(false); return; }
       const transcriptionId = run.begin("cancel_local_transcription");
       let transcription: TranscriptionResponse;
-      try { transcription = await invoke<TranscriptionResponse>("transcribe_local", { request: { wavBase64, language: effective.language, requestId: transcriptionId } }); } finally { run.end(transcriptionId); }
+      try { transcription = await invoke<TranscriptionResponse>("transcribe_local", { request: { wavBase64, language: effective.language, requestId: transcriptionId, prompt: buildWhisperPrompt(settings.dictionary) } }); } finally { run.end(transcriptionId); }
       if (run.cancelled) return;
       const output = transcription.text;
       const detectedLanguage = transcription.language || (effective.language === "auto" ? "de" : effective.language);

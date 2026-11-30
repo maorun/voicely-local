@@ -27,7 +27,31 @@ const WHISPER_MODELS: &[ModelSpec] = &[
 ];
 
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
-struct TranscriptionRequest { wav_base64: String, language: Option<String>, request_id: Option<String> }
+struct TranscriptionRequest { wav_base64: String, language: Option<String>, request_id: Option<String>, prompt: Option<String> }
+/// Hard safety cap for the prompt file in characters. The frontend builds the real prompt budget (`buildWhisperPrompt`); this cap only protects the worker from an oversized request.
+const WHISPER_PROMPT_HARD_CAP_CHARS: usize = 1_000;
+/// Cleans the dictionary prompt: collapses whitespace and cuts at a word boundary above the hard cap. An empty result means no prompt.
+fn sanitize_whisper_prompt(prompt: Option<&str>) -> Option<String> {
+    let collapsed = prompt?.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= WHISPER_PROMPT_HARD_CAP_CHARS { return (!collapsed.is_empty()).then_some(collapsed); }
+    let cut: String = collapsed.chars().take(WHISPER_PROMPT_HARD_CAP_CHARS).collect();
+    let trimmed = cut.rsplit_once(' ').map(|(head, _)| head).unwrap_or(&cut).trim_end_matches(',').trim().to_string();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+/// Creates the prompt file exclusively with owner-only permissions, because the text comes from the private dictionary.
+fn write_private_prompt_file(path: &std::path::Path, prompt: &str) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+    options.open(path)?.write_all(prompt.as_bytes())
+}
+/// Builds the worker request: model path, audio path, language and, when present, the path of the prompt file as the fourth argument.
+/// The prompt text stays out of the process arguments, because it comes from the private dictionary.
+fn whisper_worker_args(model: &str, input: &str, language: &str, prompt_path: Option<&str>) -> Vec<String> {
+    let mut args = vec![model.to_string(), input.to_string(), language.to_string()];
+    if let Some(path) = prompt_path { args.push(path.to_string()); }
+    args
+}
 
 /// One running Whisper worker. `cancelled` tells the waiting thread that the exit came from a user cancel.
 struct RunningTranscription { child: Mutex<std::process::Child>, cancelled: std::sync::atomic::AtomicBool }
@@ -773,12 +797,22 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
     }).ok_or_else(|| "Kein eindeutiger Audiopfad konnte angelegt werden.".to_string())?.map_err(|e| format!("Audio konnte nicht an Whisper übergeben werden: {e}"))?;
     if let Err(error) = file.write_all(&audio) { let _ = fs::remove_file(&input); return Err(format!("Audio konnte nicht an Whisper übergeben werden: {error}")); }
     drop(file);
+    // The dictionary prompt travels in a temporary file like the audio, never in the process arguments.
+    let prompt_path = match sanitize_whisper_prompt(request.prompt.as_deref()) {
+        Some(prompt) => {
+            let path = input.with_extension("prompt.txt");
+            if let Err(error) = write_private_prompt_file(&path, &prompt) { let _ = fs::remove_file(&input); return Err(format!("Wörterbuch-Hinweis konnte nicht an Whisper übergeben werden: {error}")); }
+            Some(path)
+        }
+        None => None,
+    };
     let transcription = (|| {
         let mut command = std::process::Command::new(whisper_worker_path(&app)?);
-        command.args([active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto")]);
+        command.args(whisper_worker_args(active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto"), prompt_path.as_deref().and_then(|path| path.to_str())));
         run_cancellable(state.inner(), request.request_id.as_deref(), command)
     })();
     let _ = fs::remove_file(&input);
+    if let Some(path) = &prompt_path { let _ = fs::remove_file(path); }
     let result = transcription?;
     if !result.status.success() { return Err(String::from_utf8_lossy(&result.stderr).trim().to_string()); }
     let raw = String::from_utf8(result.stdout).map_err(|_| "Whisper lieferte ungültigen Text.")?;
@@ -961,6 +995,35 @@ mod tests {
         assert!(workers.preparing.lock().expect("lock").is_empty());
         assert_eq!(record_cancel_if_not_started(&workers, "r1"), Ok(false));
         assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn dictionary_prompt_path_is_part_of_the_worker_request() {
+        let args = whisper_worker_args("model.bin", "audio.wav", "de", Some("audio.prompt.txt"));
+        assert_eq!(args, vec!["model.bin", "audio.wav", "de", "audio.prompt.txt"]);
+        assert_eq!(whisper_worker_args("model.bin", "audio.wav", "auto", None), vec!["model.bin", "audio.wav", "auto"]);
+    }
+
+    #[test]
+    fn prompt_file_is_created_exclusively() {
+        let path = std::env::temp_dir().join(format!("voicely-prompt-test-{}.txt", std::process::id()));
+        let _ = fs::remove_file(&path);
+        write_private_prompt_file(&path, "Kubernetes").expect("create prompt file");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "Kubernetes");
+        assert!(write_private_prompt_file(&path, "other").is_err());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn dictionary_prompt_is_cleaned_and_capped_at_a_word_boundary() {
+        assert_eq!(sanitize_whisper_prompt(Some("Kubernetes,  Voicely\nLocal")).as_deref(), Some("Kubernetes, Voicely Local"));
+        assert_eq!(sanitize_whisper_prompt(Some("  \n ")), None);
+        assert_eq!(sanitize_whisper_prompt(None), None);
+        let long = (0..400).map(|index| format!("Begriff{index}")).collect::<Vec<_>>().join(", ");
+        let prompt = sanitize_whisper_prompt(Some(&long)).expect("prompt");
+        assert!(prompt.chars().count() <= WHISPER_PROMPT_HARD_CAP_CHARS);
+        assert!(long.starts_with(&prompt));
+        assert!(long[prompt.len()..].starts_with(',') || long[prompt.len()..].starts_with(' '));
     }
 
     #[test]

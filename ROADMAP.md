@@ -26,15 +26,6 @@ No open entry.
 
 ## Priority 2
 
-### Bias Whisper with the personal dictionary
-
-- **Rank:** Feature model. Total 30/40 (dictation 9, privacy 8, harmony 7, safety 6). Effort M. Estimate.
-- **Area:** feature, whisper, transcription.
-- **Code:** `src-tauri/src/bin/whisper-worker.rs`, `src-tauri/src/lib.rs` (`transcribe_local`), `src/text.ts`.
-- **Problem:** The dictionary of `applyDictionary` corrects text only after the transcription. Whisper still writes names and technical terms wrong, and a wrong word split defeats the replacement.
-- **Goal:** Send the spoken side of the dictionary entries as the Whisper initial prompt. Limit the prompt length, and keep the existing text replacement as the second stage.
-- **Acceptance test:** A worker test with a dictionary prompt returns the prompt in the worker request. A dictation with a dictionary term transcribes the term correctly.
-
 ### Show the audio level, the elapsed time and a cancel button in the overlay
 
 - **Rank:** Feature model. Total 29/40 (dictation 8, privacy 8, harmony 7, safety 6). Effort S. Estimate.

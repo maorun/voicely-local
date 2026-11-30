@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { polishTranscript } from "./text";
+import { buildWhisperPrompt, polishTranscript } from "./text";
 
 describe("polishTranscript", () => {
   it("converts spoken punctuation only for whole words", () => {
@@ -71,5 +71,28 @@ describe("polishTranscript", () => {
 
   it("preserves German rules for language de when English words occur", () => {
     expect(polishTranscript("add a comma here comma then stop", "neutral", "light", "", "de")).toBe("Add a comma here comma then stop.");
+  });
+});
+
+describe("buildWhisperPrompt", () => {
+  it("uses the spoken side of each entry and skips comments and invalid lines", () => {
+    expect(buildWhisperPrompt("# Notiz\nkuber netties => Kubernetes\nohne pfeil\n  zehn   euro => $10 \nleer =>")).toBe("kuber netties, zehn euro");
+  });
+
+  it("handles several arrows and Windows line breaks", () => {
+    expect(buildWhisperPrompt("a => b => c")).toBe("a");
+    expect(buildWhisperPrompt("eins => 1\r\nzwei => 2\r\n")).toBe("eins, zwei");
+  });
+
+  it("removes duplicates and returns an empty prompt without entries", () => {
+    expect(buildWhisperPrompt("Foo => A\nfoo => B")).toBe("Foo");
+    expect(buildWhisperPrompt("")).toBe("");
+  });
+
+  it("skips a term that would pass the limit and keeps later short terms", () => {
+    expect(buildWhisperPrompt("alpha => a\nbeta => b\ngamma => c", 12)).toBe("alpha, beta");
+    expect(buildWhisperPrompt("ein sehr langer Begriff => x\nkurz => y", 10)).toBe("kurz");
+    expect(buildWhisperPrompt("alpha => a\nbeta => b", 4)).toBe("beta");
+    expect(buildWhisperPrompt("alpha => a", 4)).toBe("");
   });
 });

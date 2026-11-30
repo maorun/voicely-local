@@ -85,6 +85,33 @@ export function replaceSpokenPhrase(text: string, spoken: string, written: strin
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedSpoken}(?![\\p{L}\\p{N}_])`, flags), () => written);
 }
 
+/** Maximum length of the Whisper initial prompt. Whisper reads at most 224 prompt tokens, so the limit stays well below this. */
+export const WHISPER_PROMPT_MAX_CHARS = 200;
+
+/**
+ * Builds the Whisper initial prompt from the spoken side of each dictionary entry. It skips comments and invalid lines,
+ * removes duplicates, and skips a term that would exceed `maxChars`, so it never cuts a term in half and a long entry does not remove later short ones.
+ */
+export function buildWhisperPrompt(dictionary: string, maxChars = WHISPER_PROMPT_MAX_CHARS) {
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  let length = 0;
+  for (const line of dictionary.split(/\r?\n/)) {
+    const trimmedLine = line.trim();
+    if (!trimmedLine || trimmedLine.startsWith("#")) continue;
+    const parts = trimmedLine.split("=>");
+    if (parts.length < 2) continue;
+    const spoken = parts[0].trim().replace(/\s+/g, " ");
+    if (!spoken || !parts.slice(1).join("=>").trim()) continue;
+    const key = spoken.toLowerCase();
+    if (seen.has(key)) continue;
+    const added = length + spoken.length + (terms.length ? 2 : 0);
+    if (added > maxChars) continue;
+    seen.add(key); terms.push(spoken); length = added;
+  }
+  return terms.join(", ");
+}
+
 function applyDictionary(text: string, dictionary: string) {
   if (!dictionary) return text;
   return dictionary.split(/\r?\n/).reduce((result, line) => {
