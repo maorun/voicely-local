@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::{env, fs, io::{self, IsTerminal, Read}};
+use std::{env, fs, io::{self, IsTerminal, Read}, time::Instant};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 #[derive(Serialize)]
@@ -35,9 +35,35 @@ fn initial_prompt(reader: impl Read) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Fixed synthetic sample (5 s, 16 kHz): a quiet tone plus deterministic noise. It contains no speech and no user audio.
+fn benchmark_samples() -> Vec<f32> {
+    let mut seed = 0x2545_F491_u32;
+    (0..16_000 * 5).map(|index| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let noise = (seed >> 16) as f32 / 65_535.0 - 0.5;
+        0.05 * (index as f32 * 220.0 * std::f32::consts::TAU / 16_000.0).sin() + 0.02 * noise
+    }).collect()
+}
+
+/// Benchmark mode: load the model and decode the fixed sample. The output holds timings only, never recognized text.
+fn benchmark(model: &str) -> Result<(), String> {
+    let load_start = Instant::now();
+    let context = WhisperContext::new_with_params(model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
+    let mut state = context.create_state().map_err(|e| e.to_string())?;
+    let load_ms = load_start.elapsed().as_millis() as u64;
+    let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 }); parameters.set_n_threads(4); parameters.set_translate(false); parameters.set_temperature(0.0); parameters.set_suppress_blank(true); parameters.set_suppress_nst(true); parameters.set_language(None); parameters.set_detect_language(true);
+    let run_start = Instant::now();
+    state.full(parameters, &benchmark_samples()).map_err(|e| format!("Benchmark der Transkription fehlgeschlagen: {e}"))?;
+    let run_ms = run_start.elapsed().as_millis() as u64;
+    print!("{}", serde_json::json!({ "loadMs": load_ms, "runMs": run_ms })); Ok(())
+}
+
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let model = args.next().ok_or("Modellpfad fehlt.")?; let input = args.next().ok_or("Audiopfad fehlt.")?; let language = args.next().unwrap_or_else(|| "auto".into());
+    let model = args.next().ok_or("Modellpfad fehlt.")?;
+    let input = args.next().ok_or("Audiopfad fehlt.")?;
+    if input == "--benchmark" { return benchmark(&model); }
+    let language = args.next().unwrap_or_else(|| "auto".into());
     // The main process always closes stdin after the prompt. A terminal means a manual start, so the worker must not wait for input.
     let prompt = if io::stdin().is_terminal() { None } else { initial_prompt(io::stdin()) };
     let audio = fs::read(input).map_err(|e| format!("Audio konnte nicht gelesen werden: {e}"))?;

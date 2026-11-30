@@ -94,15 +94,6 @@ No open entry.
 
 ## Priority 4
 
-### Measure the model speed in the diagnostics view
-
-- **Rank:** Feature model. Total 18/40 (dictation 4, privacy 6, harmony 5, safety 3). Effort S. Estimate.
-- **Area:** feature, diagnostics, models.
-- **Code:** `src-tauri/src/lib.rs` (`warm_up_text_model`, `log_diagnostic`), `src/App.tsx`.
-- **Problem:** A user cannot compare the local models. The choice between a small model and a large model stays a guess.
-- **Goal:** Add a local benchmark that runs one fixed sample through the active Whisper model and the active text model. Report the load time, the tokens per second and the total time. Store no sample text in the diagnostics log.
-- **Acceptance test:** The benchmark reports a duration for each stage and writes no dictated text to the log.
-
 ### Send the dictation to a selected target application
 
 - **Rank:** Feature model. Total 17/40 (dictation 5, privacy 5, harmony 4, safety 3). Effort M. Estimate.
