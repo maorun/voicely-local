@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { polishTranscript } from "./text";
+import { parseDictionary, polishTranscript } from "./text";
 
 describe("polishTranscript", () => {
   it("converts spoken punctuation only for whole words", () => {
@@ -71,5 +71,21 @@ describe("polishTranscript", () => {
 
   it("preserves German rules for language de when English words occur", () => {
     expect(polishTranscript("add a comma here comma then stop", "neutral", "light", "", "de")).toBe("Add a comma here comma then stop.");
+  });
+});
+
+describe("parseDictionary", () => {
+  it("returns the rules and skips comments, empty lines and incomplete rules", () => {
+    expect(parseDictionary("# Notiz\n\nTayless => Typeless\n  zehn   euro => 10 Euro \nohne pfeil\nleer =>\n => ohne gesprochen\nA => b => c\r\nCRLF => Zeile")).toEqual([
+      { spoken: "Tayless", written: "Typeless" },
+      { spoken: "zehn   euro", written: "10 Euro" },
+      { spoken: "A", written: "b => c" },
+      { spoken: "CRLF", written: "Zeile" },
+    ]);
+    expect(parseDictionary("")).toEqual([]);
+  });
+
+  it("feeds the same rules to the text replacement", () => {
+    expect(polishTranscript("das ist tayless", "neutral", "light", "Tayless => Typeless\nohne pfeil", "de")).toBe("Das ist Typeless.");
   });
 });

@@ -85,18 +85,27 @@ export function replaceSpokenPhrase(text: string, spoken: string, written: strin
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedSpoken}(?![\\p{L}\\p{N}_])`, flags), () => written);
 }
 
-function applyDictionary(text: string, dictionary: string) {
-  if (!dictionary) return text;
-  return dictionary.split(/\r?\n/).reduce((result, line) => {
+export type DictionaryEntry = { spoken: string; written: string };
+
+/**
+ * Parses the personal dictionary: one `spoken => written` rule per line. Empty lines, comments (`#`) and incomplete
+ * rules are skipped. The text replacement and the Whisper vocabulary both use this parser, so they accept the same lines.
+ */
+export function parseDictionary(dictionary: string): DictionaryEntry[] {
+  return dictionary.split(/\r?\n/).flatMap((line) => {
     const trimmedLine = line.trim();
-    if (!trimmedLine || trimmedLine.startsWith("#")) return result;
+    if (!trimmedLine || trimmedLine.startsWith("#")) return [];
     const parts = trimmedLine.split("=>");
-    if (parts.length < 2) return result;
+    if (parts.length < 2) return [];
     const spoken = parts[0].trim();
     const written = parts.slice(1).join("=>").trim();
-    if (!spoken || !written) return result;
-    return replaceSpokenPhrase(result, spoken, written, "giu");
-  }, text);
+    return spoken && written ? [{ spoken, written }] : [];
+  });
+}
+
+function applyDictionary(text: string, dictionary: string) {
+  if (!dictionary) return text;
+  return parseDictionary(dictionary).reduce((result, { spoken, written }) => replaceSpokenPhrase(result, spoken, written, "giu"), text);
 }
 
 function formatEnumerations(text: string, isEnglish = false) {
