@@ -1,18 +1,95 @@
 export type AudioProcessing = { noiseSuppression: boolean; echoCancellation: boolean; autoGainControl: boolean };
-export type Recording = { finish: () => Promise<{ wavBase64: string; sampleCount: number }>; discard: () => Promise<void> };
+/** `sampleCount` includes the pre-roll. `recordedSampleCount` counts only the audio after the start. */
+export type RecordedAudio = { wavBase64: string; sampleCount: number; recordedSampleCount: number };
+export type Recording = { finish: () => Promise<RecordedAudio>; discard: () => Promise<void> };
+/** An open microphone stream. It keeps a rolling pre-roll buffer until `begin` starts a recording. */
+export type Capture = { begin: (onState: (active: boolean) => void, onLevel?: (level: number) => void) => Recording; isLive: () => boolean; close: () => Promise<void> };
 
-export async function recordWav(onState: (active: boolean) => void, onLevel: (level: number) => void = () => undefined, deviceId = "default", processing: AudioProcessing = { noiseSuppression: true, echoCancellation: true, autoGainControl: true }): Promise<Recording> {
+export const SAMPLE_RATE = 16_000;
+/** About 1 second of 16 kHz mono audio. */
+export const PRE_ROLL_SAMPLES = SAMPLE_RATE;
+
+/** Rolling in-memory buffer of the newest PCM frames. It never leaves the process. */
+export class PreRollBuffer {
+  private frames: Float32Array[] = [];
+  private size = 0;
+
+  constructor(readonly maxSamples = PRE_ROLL_SAMPLES) {}
+
+  get length() { return Math.min(this.size, this.maxSamples); }
+
+  push(frame: Float32Array) {
+    if (this.maxSamples <= 0 || frame.length === 0) return;
+    this.frames.push(frame); this.size += frame.length;
+    // Drop whole frames only while the remaining frames still cover `maxSamples`.
+    while (this.frames.length > 1 && this.size - this.frames[0].length >= this.maxSamples) { const dropped = this.frames.shift()!; this.size -= dropped.length; dropped.fill(0); }
+  }
+
+  /** Copy of the newest `maxSamples` samples. The buffer keeps its content. */
+  take(): Float32Array {
+    const samples = concatenate(this.frames);
+    return samples.length > this.maxSamples ? samples.slice(samples.length - this.maxSamples) : samples;
+  }
+
+  /** Overwrite and release every buffered sample. */
+  discard() { for (const frame of this.frames) frame.fill(0); this.frames = []; this.size = 0; }
+}
+
+function concatenate(parts: Float32Array[]) {
+  const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0)); let offset = 0;
+  for (const part of parts) { samples.set(part, offset); offset += part.length; }
+  return samples;
+}
+
+/** Prepend the pre-roll samples to the recorded frames and encode one WAV. */
+export function buildRecording(preRoll: Float32Array, frames: Float32Array[]): RecordedAudio {
+  const recorded = concatenate(frames); const samples = concatenate([preRoll, recorded]);
+  return { wavBase64: wavToBase64(samples, SAMPLE_RATE), sampleCount: samples.length, recordedSampleCount: recorded.length };
+}
+
+export async function openCapture(deviceId = "default", processing: AudioProcessing = { noiseSuppression: true, echoCancellation: true, autoGainControl: true }, preRollSamples = 0): Promise<Capture> {
   const audio: MediaTrackConstraints = { noiseSuppression: processing.noiseSuppression, echoCancellation: processing.echoCancellation, autoGainControl: processing.autoGainControl };
   if (deviceId !== "default") audio.deviceId = { exact: deviceId };
   let stream: MediaStream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio }); }
   catch (error) { if (deviceId === "default") throw error; stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: processing.noiseSuppression, echoCancellation: processing.echoCancellation, autoGainControl: processing.autoGainControl } }); }
-  const context = new AudioContext({ sampleRate: 16_000 }); const source = context.createMediaStreamSource(stream); const processor = context.createScriptProcessor(4096, 1, 1);
-  const chunks: Float32Array[] = []; let smoothedLevel = 0; let released = false;
-  processor.onaudioprocess = (event) => { const samples = new Float32Array(event.inputBuffer.getChannelData(0)); chunks.push(samples); let energy = 0; for (const sample of samples) energy += sample * sample; const normalized = Math.min(1, Math.max(0, (Math.sqrt(energy / samples.length) - 0.008) * 10)); smoothedLevel = smoothedLevel * 0.72 + normalized * 0.28; onLevel(smoothedLevel); };
-  source.connect(processor); processor.connect(context.destination); onState(true);
-  const release = async () => { if (released) return; released = true; source.disconnect(); processor.disconnect(); stream.getTracks().forEach((track) => track.stop()); await context.close(); onState(false); onLevel(0); };
-  return { finish: async () => { await release(); const size = chunks.reduce((sum, chunk) => sum + chunk.length, 0); const samples = new Float32Array(size); let offset = 0; for (const chunk of chunks) { samples.set(chunk, offset); offset += chunk.length; } return { wavBase64: wavToBase64(samples, 16_000), sampleCount: samples.length }; }, discard: async () => { chunks.length = 0; await release(); } };
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE }); const source = context.createMediaStreamSource(stream); const processor = context.createScriptProcessor(4096, 1, 1);
+  const preRoll = new PreRollBuffer(preRollSamples); const frames: Float32Array[] = [];
+  let lead: Float32Array = new Float32Array(0); let smoothedLevel = 0; let recording = false; let released = false; let onState: (active: boolean) => void = () => undefined; let onLevel: (level: number) => void = () => undefined;
+  processor.onaudioprocess = (event) => {
+    if (released) return;
+    if (!recording && preRollSamples <= 0) return;
+    const samples = new Float32Array(event.inputBuffer.getChannelData(0));
+    if (!recording) { preRoll.push(samples); return; }
+    frames.push(samples); let energy = 0; for (const sample of samples) energy += sample * sample; const normalized = Math.min(1, Math.max(0, (Math.sqrt(energy / samples.length) - 0.008) * 10)); smoothedLevel = smoothedLevel * 0.72 + normalized * 0.28; onLevel(smoothedLevel);
+  };
+  source.connect(processor); processor.connect(context.destination);
+  // An AudioContext that starts without a user gesture can stay suspended. Resume it, and let `isLive` report the real state.
+  if (context.state === "suspended") void context.resume().catch(() => undefined);
+  const release = async () => {
+    if (released) return; released = true; preRoll.discard();
+    source.disconnect(); processor.disconnect(); stream.getTracks().forEach((track) => track.stop()); await context.close().catch(() => undefined);
+    if (recording) { onState(false); onLevel(0); }
+  };
+  const clearAudio = () => { frames.length = 0; lead.fill(0); lead = new Float32Array(0); };
+  return {
+    // A suspended or interrupted context delivers no frames, so only a running context counts as live.
+    isLive: () => !released && context.state === "running" && stream.getTracks().every((track) => track.readyState === "live"),
+    close: release,
+    begin: (stateCallback, levelCallback = () => undefined) => {
+      if (released || recording) throw new Error("Die Aufnahme kann nicht gestartet werden.");
+      onState = stateCallback; onLevel = levelCallback; lead = preRoll.take(); preRoll.discard(); recording = true; onState(true);
+      return {
+        finish: async () => { await release(); const result = buildRecording(lead, frames); clearAudio(); return result; },
+        discard: async () => { clearAudio(); await release(); },
+      };
+    },
+  };
+}
+
+/** Start a recording. Pass an idle `capture` to include its pre-roll; otherwise a fresh stream opens. */
+export async function recordWav(onState: (active: boolean) => void, onLevel: (level: number) => void = () => undefined, deviceId = "default", processing: AudioProcessing = { noiseSuppression: true, echoCancellation: true, autoGainControl: true }, capture?: Capture): Promise<Recording> {
+  return (capture ?? await openCapture(deviceId, processing)).begin(onState, onLevel);
 }
 
 function wavToBase64(samples: Float32Array, sampleRate: number) {

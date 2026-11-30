@@ -26,15 +26,6 @@ No open entry.
 
 ## Priority 2
 
-### Keep a pre-roll audio buffer so the first word survives the start
-
-- **Rank:** Feature model. Total 31/40 (dictation 9, privacy 8, harmony 7, safety 7). Effort M. Estimate.
-- **Area:** feature, audio, dictation.
-- **Code:** `src/audio.ts`, `src/App.tsx`.
-- **Problem:** The microphone stream starts only after the shortcut event. The user commonly speaks during the start delay, so Whisper loses the first word.
-- **Goal:** Hold a rolling buffer of about 1 second of PCM audio while the app is idle, and prepend the buffer to the recording when the user starts a dictation. Keep the buffer in memory only, and discard it on stop.
-- **Acceptance test:** A unit test feeds 1 second of pre-roll frames plus 2 seconds of recorded frames and expects a WAV sample count for 3 seconds. No buffer data stays after `discard()`.
-
 ### Bias Whisper with the personal dictionary
 
 - **Rank:** Feature model. Total 30/40 (dictation 9, privacy 8, harmony 7, safety 6). Effort M. Estimate.
