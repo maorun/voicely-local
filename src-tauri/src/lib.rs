@@ -4,6 +4,9 @@ use sha2::{Digest, Sha256};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, BufReader, Read, Write}, path::PathBuf, process::{Command, Stdio}, sync::{mpsc::Sender, Arc, Mutex}, thread, time::{Duration, Instant}};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
+mod correction_memory;
+use correction_memory::MemoryConfig;
+
 const WHISPER_RESOURCE: &str = "resources/models/ggml-small.bin";
 const ACTIVE_MODEL_FILE: &str = "active-text-model";
 const ACTIVE_WHISPER_FILE: &str = "active-whisper-model";
@@ -44,7 +47,36 @@ enum WorkerEvent { Token(String), Done, Error(String), Cancelled }
 
 struct LlmWorkerHandle { child: Mutex<std::process::Child>, stdin: Mutex<std::process::ChildStdin>, model_path: PathBuf, last_used: Mutex<Instant> }
 #[derive(Clone, Default)]
-struct LlmWorkerState { active: Arc<Mutex<Option<Arc<LlmWorkerHandle>>>>, pending: Arc<Mutex<HashMap<String, Sender<WorkerEvent>>>> }
+struct LlmWorkerState { active: Arc<Mutex<Option<Arc<LlmWorkerHandle>>>>, pending: Arc<Mutex<HashMap<String, Sender<WorkerEvent>>>>, preparing: Arc<Mutex<HashSet<String>>>, cancelled_before_start: Arc<Mutex<HashSet<String>>> }
+/// Returns true once when a cancel request arrived before generation started, for example during a memory recall.
+fn take_cancelled_before_start(workers: &LlmWorkerState, request_id: &str) -> bool { workers.cancelled_before_start.lock().map(|mut cancelled| cancelled.remove(request_id)).unwrap_or(false) }
+/// Registers a generation unless a cancel arrived first. Lock order is always `pending`, then `cancelled_before_start`,
+/// the same order as in `cancel_local_rewrite`, so a cancel is either seen here or sent to the started generation.
+fn register_pending_unless_cancelled(workers: &LlmWorkerState, request_id: &str, sender: Sender<WorkerEvent>) -> Result<bool, String> {
+    let mut pending = workers.pending.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?;
+    if workers.cancelled_before_start.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.remove(request_id) { return Ok(false); }
+    pending.insert(request_id.into(), sender); Ok(true)
+}
+/// Records a cancel for an in-flight rewrite that has no running generation yet. Returns true when the generation already runs.
+/// A cancel for an unknown or finished request is ignored, so the set holds only IDs that a `RewriteGuard` owns.
+fn record_cancel_if_not_started(workers: &LlmWorkerState, request_id: &str) -> Result<bool, String> {
+    let pending = workers.pending.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?;
+    if pending.contains_key(request_id) { return Ok(true); }
+    let preparing = workers.preparing.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?;
+    // Insert while `preparing` stays locked: the guard removes the ID from `preparing` before it clears `cancelled_before_start`.
+    if preparing.contains(request_id) { workers.cancelled_before_start.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.insert(request_id.into()); }
+    Ok(false)
+}
+/// Adds recalled corrections to the instruction, then honors a cancel that arrived during the recall.
+fn prepare_instruction(workers: &LlmWorkerState, request_id: &str, base: &str, memory: Option<&MemoryConfig>, text: &str) -> Result<String, String> {
+    let instruction = if memory.is_some() { correction_memory::memory_instruction(base, memory, text) } else { base.to_string() };
+    if take_cancelled_before_start(workers, request_id) { return Err("Die lokale Umformulierung wurde abgebrochen.".into()); }
+    Ok(instruction)
+}
+/// Marks one rewrite request as in flight. Dropping the guard on every return path removes the ID and any recorded cancel.
+struct RewriteGuard { workers: LlmWorkerState, request_id: String }
+impl RewriteGuard { fn new(workers: &LlmWorkerState, request_id: &str) -> Self { if let Ok(mut preparing) = workers.preparing.lock() { preparing.insert(request_id.into()); } Self { workers: workers.clone(), request_id: request_id.into() } } }
+impl Drop for RewriteGuard { fn drop(&mut self) { if let Ok(mut preparing) = self.workers.preparing.lock() { preparing.remove(&self.request_id); } take_cancelled_before_start(&self.workers, &self.request_id); } }
 #[derive(Clone, Serialize)] #[serde(rename_all = "camelCase")]
 struct ActivationStatus { model_id: String, phase: &'static str, message: String }
 
@@ -336,7 +368,7 @@ fn terminate_worker(workers: &LlmWorkerState, handle: &Arc<LlmWorkerHandle>) {
 fn generate_local(app: &AppHandle, workers: &LlmWorkerState, request_id: &str, model_path: PathBuf, prompt: &str) -> Result<String, String> {
     let handle = spawn_worker(app, workers, model_path)?;
     let (sender, receiver) = std::sync::mpsc::channel();
-    workers.pending.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.insert(request_id.into(), sender);
+    if !register_pending_unless_cancelled(workers, request_id, sender)? { return Err("Die lokale Umformulierung wurde abgebrochen.".into()); }
     let request = serde_json::json!({ "type": "generate", "id": request_id, "prompt": prompt, "max_tokens": 512 });
     let sent = handle.stdin.lock().map_err(|_| "LLM-Worker-Eingabe konnte nicht gesperrt werden.".to_string()).and_then(|mut stdin| writeln!(stdin, "{request}").map_err(|e| format!("Anfrage an den lokalen Schreib-Worker fehlgeschlagen: {e}")));
     if let Err(error) = sent { if let Ok(mut pending) = workers.pending.lock() { pending.remove(request_id); } return Err(error); }
@@ -371,11 +403,25 @@ fn generate_local(app: &AppHandle, workers: &LlmWorkerState, request_id: &str, m
     let cleaned = strip_thinking(&output); if cleaned.is_empty() { return Err("Das lokale Modell hat keine Ausgabe erzeugt.".into()); } Ok(cleaned)
 }
 #[tauri::command]
-async fn rewrite_local(app: AppHandle, workers: State<'_, LlmWorkerState>, text: String, action: String, target_language: Option<String>, request_id: String) -> Result<String, String> {
-    let instruction = rewrite_instruction(&action, target_language.as_deref())?; if text.trim().is_empty() { return Err("Es gibt keinen Text zum Umformulieren.".into()); }
+async fn rewrite_local(app: AppHandle, workers: State<'_, LlmWorkerState>, text: String, action: String, target_language: Option<String>, request_id: String, memory: Option<MemoryConfig>) -> Result<String, String> {
+    let _guard = RewriteGuard::new(workers.inner(), &request_id);
+    let base_instruction = rewrite_instruction(&action, target_language.as_deref())?; if text.trim().is_empty() { return Err("Es gibt keinen Text zum Umformulieren.".into()); }
+    // Optional local Hindsight recall. Without the option or a reachable server, the instruction stays unchanged.
+    let instruction = if memory.is_some() { let (base, query, state, id) = (base_instruction.clone(), text.clone(), workers.inner().clone(), request_id.clone()); tauri::async_runtime::spawn_blocking(move || prepare_instruction(&state, &id, &base, memory.as_ref(), &query)).await.unwrap_or(Ok(base_instruction))? } else { prepare_instruction(workers.inner(), &request_id, &base_instruction, None, &text)? };
     let clipped = text.chars().take(12_000).collect::<String>(); let prompt = format!("<|im_start|>system\nDu bist ein lokaler Schreibassistent. {instruction} Antworte ausschließlich mit dem fertigen Text, ohne Erklärung, ohne Markdown-Codeblöcke und ohne Denkschritte oder <think>-Tags.<|im_end|>\n<|im_start|>user\nTEXT:\n{clipped}\n/no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"); let workers = workers.inner().clone(); let model = active_text_model_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || generate_local(&app, &workers, &request_id, model, &prompt)).await.map_err(|e| format!("Lokale Schreibaufgabe fehlgeschlagen: {e}"))?
 }
+
+#[tauri::command]
+async fn retain_correction_memory(memory: MemoryConfig, document_id: String, polished: String, edited: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || correction_memory::retain_correction(&memory, &document_id, &polished, &edited)).await.map_err(|e| format!("Korrektur konnte nicht gespeichert werden: {e}"))?
+}
+#[tauri::command]
+async fn delete_correction_memory(memory: MemoryConfig) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || correction_memory::delete_bank(&memory)).await.map_err(|e| format!("Gedächtnis konnte nicht gelöscht werden: {e}"))?
+}
+#[tauri::command]
+fn validate_correction_memory_url(url: String) -> Result<String, String> { correction_memory::validate_loopback_url(&url) }
 
 #[tauri::command]
 async fn warm_up_text_model(app: AppHandle, workers: State<'_, LlmWorkerState>) -> Result<bool, String> {
@@ -388,6 +434,8 @@ async fn warm_up_text_model(app: AppHandle, workers: State<'_, LlmWorkerState>) 
 
 #[tauri::command]
 fn cancel_local_rewrite(workers: State<LlmWorkerState>, request_id: String) -> Result<(), String> {
+    // A rewrite can still wait for the optional memory recall. Remember the cancel so generation does not start afterwards.
+    if !record_cancel_if_not_started(workers.inner(), &request_id)? { return Ok(()); }
     if let Some(handle) = workers.active.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.as_ref() {
         let request = serde_json::json!({ "type": "cancel", "id": request_id });
         let mut stdin = handle.stdin.lock().map_err(|_| "LLM-Worker-Eingabe konnte nicht gesperrt werden.")?;
@@ -671,13 +719,68 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local])
+      .invoke_handler(tauri::generate_handler![initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url])
       .run(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_before_generation_start_is_consumed_once() {
+        let workers = LlmWorkerState::default();
+        assert!(!take_cancelled_before_start(&workers, "r1"));
+        workers.cancelled_before_start.lock().expect("lock").insert("r1".into());
+        assert!(!take_cancelled_before_start(&workers, "r2"));
+        assert!(take_cancelled_before_start(&workers, "r1"));
+        assert!(!take_cancelled_before_start(&workers, "r1"));
+    }
+
+    #[test]
+    fn cancel_during_model_load_prevents_generation_and_leaves_no_stale_id() {
+        let workers = LlmWorkerState::default();
+        let guard = RewriteGuard::new(&workers, "r1");
+        // Cancel arrives before the pending entry exists, for example while the model loads.
+        assert_eq!(record_cancel_if_not_started(&workers, "r1"), Ok(false));
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        assert_eq!(register_pending_unless_cancelled(&workers, "r1", sender), Ok(false));
+        assert!(workers.pending.lock().expect("lock").is_empty());
+        assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+        // A cancel for a running generation goes to the worker and is not recorded.
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        assert_eq!(register_pending_unless_cancelled(&workers, "r2", sender), Ok(true));
+        assert_eq!(record_cancel_if_not_started(&workers, "r2"), Ok(true));
+        assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+        drop(guard);
+        assert!(workers.preparing.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn cancel_during_recall_stops_the_rewrite_before_generation() {
+        let workers = LlmWorkerState::default();
+        let _guard = RewriteGuard::new(&workers, "r1");
+        assert_eq!(prepare_instruction(&workers, "r1", "Basis.", None, "Text"), Ok("Basis.".to_string()));
+        assert_eq!(record_cancel_if_not_started(&workers, "r1"), Ok(false));
+        assert_eq!(prepare_instruction(&workers, "r1", "Basis.", None, "Text"), Err("Die lokale Umformulierung wurde abgebrochen.".to_string()));
+        assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn cancel_for_unknown_or_finished_request_records_nothing() {
+        let workers = LlmWorkerState::default();
+        assert_eq!(record_cancel_if_not_started(&workers, "unknown"), Ok(false));
+        assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+        // An early return drops the guard and removes a recorded cancel.
+        let guard = RewriteGuard::new(&workers, "r1");
+        assert_eq!(record_cancel_if_not_started(&workers, "r1"), Ok(false));
+        assert!(workers.cancelled_before_start.lock().expect("lock").contains("r1"));
+        drop(guard);
+        assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+        assert!(workers.preparing.lock().expect("lock").is_empty());
+        assert_eq!(record_cancel_if_not_started(&workers, "r1"), Ok(false));
+        assert!(workers.cancelled_before_start.lock().expect("lock").is_empty());
+    }
 
     #[test]
     fn wifi_hardware_ports_are_parsed_independently_of_default_route() {
