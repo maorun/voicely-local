@@ -1,5 +1,6 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { DICTATION_PHASE_EVENT, isDictationPhase, overlayView, type DictationPhase, type DictationPhaseEvent } from "./dictationPhase";
 import { disposeWhenUnmounted } from "./events";
 
 type LevelEvent = { level: number };
@@ -7,18 +8,34 @@ const thresholds = [0.05, 0.12, 0.2, 0.3, 0.42, 0.55, 0.7, 0.84];
 
 export default function DictationOverlay() {
   const [level, setLevel] = useState(0);
+  const [phase, setPhase] = useState<DictationPhase>("listening");
   useEffect(() => {
     document.body.classList.add("overlay-body");
     const unlisten = disposeWhenUnmounted(listen<LevelEvent>("dictation-level", (event) => setLevel(Math.max(0, Math.min(1, event.payload.level)))));
     return () => { document.body.classList.remove("overlay-body"); unlisten(); };
   }, []);
+  useEffect(() => {
+    // The overlay window outlives a single dictation, so every phase change must reset
+    // the presentation; an unknown payload keeps the current phase instead of blanking it.
+    return disposeWhenUnmounted(listen<DictationPhaseEvent>(DICTATION_PHASE_EVENT, (event) => {
+      const next = event.payload?.phase;
+      if (!isDictationPhase(next)) return;
+      if (next === "processing") setLevel(0);
+      setPhase(next);
+    }));
+  }, []);
 
-  return <div className="dictation-overlay" aria-live="polite">
+  const view = overlayView(phase);
+  return <div className="dictation-overlay" aria-live="polite" data-phase={phase}>
     <button className="drag-handle" data-tauri-drag-region aria-label="Diktat-Leiste verschieben" title="Leiste verschieben">⠿</button>
-    <div className="level-meter" aria-label={`Mikrofonpegel ${Math.round(level * 100)} Prozent`}>
+    {view.showLevelMeter && <div className="level-meter" aria-label={`Mikrofonpegel ${Math.round(level * 100)} Prozent`}>
       {thresholds.map((threshold, index) => <span key={threshold} className={level >= threshold ? "level-bar active" : "level-bar"} style={{ height: `${28 + (index % 4) * 12}%` }} />)}
+    </div>}
+    {view.showSpinner && <span className="overlay-spinner" role="progressbar" aria-label="Aufnahme wird lokal verarbeitet" />}
+    <div><p>{view.label}</p><strong>{view.headline}</strong></div>
+    <div className="overlay-actions">
+      <span className="overlay-stop">{view.hint.split("\n").map((line, index) => <span key={line}>{index > 0 && <br/>}{line}</span>)}</span>
+      {view.showCancel && <button className="cancel-dictation" onClick={() => void emit("dictation-cancel")}>Abbrechen</button>}
     </div>
-    <div><p>VOICELY DIKTAT</p><strong>Ich höre zu</strong></div>
-    <div className="overlay-actions"><span className="overlay-stop">⌘/Ctrl + ⇧ + Leertaste<br/>zum Stoppen</span><button className="cancel-dictation" onClick={() => void emit("dictation-cancel")}>Abbrechen</button></div>
   </div>;
 }
