@@ -10,6 +10,7 @@ A privacy-first, local desktop voice-writing assistant for macOS. Speak naturall
 - **Smart dictation cleanup:** punctuation, filler words, repetitions, spoken self-corrections, and a personal dictionary.
 - **Automatic paste:** optionally paste the completed dictation into the active macOS app.
 - **Multi-monitor overlay:** the floating dictation bar follows the focused window, with a safe screen-center fallback.
+- **Menu-bar item:** a macOS tray icon shows idle, recording and processing/rewriting, and its menu starts or stops a dictation and opens the main window. The icon state carries no text.
 - **Configurable audio:** input device, noise suppression, echo cancellation, gain control, and a long silence timeout.
 - **Cancel with Escape:** Escape discards a recording, stops a running transcription and stops a rewrite. The editor text stays unchanged and no history entry is written. Escape works while the Voicely window or the dictation overlay has the focus; the overlay button works at any time.
 - **Local history and stats:** text-only history, word counts, and dictation WPM. Audio is never stored.

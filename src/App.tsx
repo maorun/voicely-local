@@ -15,6 +15,7 @@ import { addHistoryEntry, clearHistory, loadHistory, removeHistoryEntry, type Di
 import { disposeWhenUnmounted } from "./events";
 import { whisperActionPresentation, type WhisperAction } from "./whisperModels";
 import { applyLearnedRules, CorrectionRetainer, DEFAULT_MEMORY_URL, memoryConfig, type CorrectionBaseline, type LearnedRule, type MemoryUrlCheck } from "./correctionMemory";
+import { isTrayAction, TRAY_ACTION_EVENT, trayRoute, trayStateFor } from "./trayState";
 import { DICTATION_PHASE_EVENT, type DictationPhase, type DictationPhaseEvent } from "./dictationPhase";
 
 /** Tells the floating overlay whether the app records or processes the recording locally. */
@@ -172,6 +173,11 @@ export default function App() {
   };
   useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if (isCancelKey(event)) cancelRef.current(); }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, []);
   useEffect(() => { return disposeWhenUnmounted(listen("dictation-cancel", () => cancelRef.current())); }, []);
+  // Menu-bar entries "start" and "stop" run the same code path as the global shortcut.
+  const trayActionRef = useRef<(action: "start" | "stop") => void>(() => undefined);
+  useEffect(() => { return disposeWhenUnmounted(listen<{ action?: unknown }>(TRAY_ACTION_EVENT, (event) => { const action = event.payload?.action; if (isTrayAction(action)) trayActionRef.current(action); })); }, []);
+  // Mirror the activity in the menu-bar icon. A failure must never disturb the dictation path.
+  useEffect(() => { void invoke("set_tray_state", { state: trayStateFor({ recording, busy, rewriting, commandBusy: recordingCommand }) }).catch((error) => { void invoke("log_diagnostic", { message: `[tray] icon update failed: ${String(error).slice(0, 200)}` }).catch(() => undefined); }); }, [recording, recordingCommand, busy, rewriting]);
 
   const stopCommand = useCallback(async () => {
     const recorder = stopRef.current;
@@ -212,6 +218,7 @@ export default function App() {
     const handleAudioLevel = useCallback((level: number) => { void emit("dictation-level", { level }); if (settings.recordingMode !== "toggle" || settings.silenceSeconds === 0 || !stopRef.current || busy) { silenceStartedAtRef.current = null; return; } if (level > 0.025) { silenceStartedAtRef.current = null; return; } if (silenceStartedAtRef.current === null) { silenceStartedAtRef.current = Date.now(); return; } if (!autoStoppingRef.current && Date.now() - silenceStartedAtRef.current >= settings.silenceSeconds * 1000) { autoStoppingRef.current = true; setStatus(`${settings.silenceSeconds} Sekunden Stille erkannt — Aufnahme wird beendet …`); void stop(); } }, [busy, settings.recordingMode, settings.silenceSeconds, stop]);
   const startRecording = useCallback(async () => { if (stopRef.current || recordingKindRef.current || busy) return; if (microphonePermission === "denied") { setStatus("Bitte erlaube Voicely den Mikrofonzugriff in den Systemeinstellungen."); return; } recordingKindRef.current = "dictation"; pendingStopRef.current = null; try { silenceStartedAtRef.current = null; autoStoppingRef.current = false; stopRef.current = await recordWav(setRecording, handleAudioLevel, settings.microphoneId, settings.audioProcessing); if (pendingStopRef.current === "dictation") { pendingStopRef.current = null; await stop(); return; } emitDictationPhase("listening"); void invoke("show_dictation_overlay").catch(() => undefined); setStatus("Aufnahme läuft — sprich jetzt"); } catch { if (recordingKindRef.current === "dictation") { stopRef.current = null; recordingKindRef.current = null; pendingStopRef.current = null; } void invoke("hide_dictation_overlay"); setStatus("Mikrofonzugriff wurde nicht erteilt."); } }, [busy, microphonePermission, handleAudioLevel, settings.microphoneId, settings.audioProcessing, stop]);
   const toggleRecording = useCallback(async () => { if (recordingKindRef.current === "dictation") await stop(); else await startRecording(); }, [startRecording, stop]);
+  trayActionRef.current = (action) => { const route = trayRoute(action, recordingKindRef.current, ready); if (route === "start-dictation") void startRecording(); else if (route === "stop-command") void stopCommand(); else void stop(); };
   shortcutActionRef.current = (state) => { if (settings.recordingMode === "pushToTalk") { if (state === "Pressed") { pushHeldRef.current = true; void startRecording().then(() => { if (!pushHeldRef.current) void stop(); }); } else { pushHeldRef.current = false; void stop(); } } else if (state === "Pressed") { void toggleRecording(); } };
 
   commandShortcutActionRef.current = (state) => { if (settings.commandMode === "pushToTalk") { if (state === "Pressed") { commandPushHeldRef.current = true; void startCommandRecording().then(() => { if (!commandPushHeldRef.current) void stopCommand(); }); } else { commandPushHeldRef.current = false; void stopCommand(); } } else if (state === "Pressed") { if (recordingKindRef.current === "command") void stopCommand(); else void startCommandRecording(); } };

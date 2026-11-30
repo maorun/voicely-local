@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 
 mod correction_memory;
 use correction_memory::MemoryConfig;
+mod tray;
 
 const WHISPER_RESOURCE: &str = "resources/models/ggml-small.bin";
 const ACTIVE_MODEL_FILE: &str = "active-text-model";
@@ -810,12 +811,20 @@ fn migrate_legacy_macos_data() {
     }
 }
 
+/// Mirrors the dictation state in the menu-bar icon. The payload is one of `idle`, `recording` or `rewriting`.
+#[tauri::command]
+fn set_tray_state(app: AppHandle, state: String) -> Result<(), String> {
+    let state = tray::TrayState::parse(&state).ok_or("Unbekannter Menüleisten-Status.")?;
+    tray::apply_state(&app, state)
+}
+
 pub fn run() {
     migrate_legacy_macos_data();
     tauri::Builder::default().manage(DownloadState::default()).manage(LlmWorkerState::default()).manage(TranscriptionState::default()).setup(|app| {
         WebviewWindowBuilder::new(app, "dictation", WebviewUrl::App("index.html?overlay=1".into()))
             .title("Voicely Diktat").inner_size(370.0, 96.0).center().decorations(false)
             .always_on_top(true).skip_taskbar(true).resizable(false).visible(false).build()?;
+        tray::setup(app.handle())?;
         Ok(())
     }).plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| {
         let state = match event.state {
@@ -824,8 +833,13 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules])
-      .run(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local");
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state])
+      .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
+      .run(|_app, _event| {
+          // A Dock click must restore the main window that a close request only hides.
+          #[cfg(target_os = "macos")]
+          if let tauri::RunEvent::Reopen { .. } = _event { tray::show_main_window(_app); }
+      });
 }
 
 #[cfg(test)]
