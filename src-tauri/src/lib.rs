@@ -421,6 +421,11 @@ async fn delete_correction_memory(memory: MemoryConfig) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || correction_memory::delete_bank(&memory)).await.map_err(|e| format!("Gedächtnis konnte nicht gelöscht werden: {e}"))?
 }
 #[tauri::command]
+async fn learned_correction_rules(memory: Option<MemoryConfig>, text: String) -> Result<Vec<correction_memory::LearnedRule>, String> {
+    if memory.is_none() { return Ok(Vec::new()); }
+    tauri::async_runtime::spawn_blocking(move || correction_memory::learned_rules(memory.as_ref(), &text)).await.map_err(|e| format!("Gelernte Korrekturen konnten nicht geladen werden: {e}"))
+}
+#[tauri::command]
 fn validate_correction_memory_url(url: String) -> Result<String, String> { correction_memory::validate_loopback_url(&url) }
 
 #[tauri::command]
@@ -719,7 +724,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url])
+      .invoke_handler(tauri::generate_handler![initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules])
       .run(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local");
 }
 

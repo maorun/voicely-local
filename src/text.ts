@@ -58,6 +58,19 @@ function removeSimpleFalseStarts(text: string) {
   return text.replace(/\b(?:nein|korrektur),\s+/giu, "");
 }
 
+/**
+ * Replaces each whole-word occurrence of a spoken phrase. Letters, digits and `_` count as word characters, and
+ * whitespace inside the phrase matches any whitespace. `flags` controls case handling and must include `g`.
+ */
+export function replaceSpokenPhrase(text: string, spoken: string, written: string, flags: string) {
+  // `\b` is ASCII-only in JavaScript, so it never matches next to umlauts; use Unicode-aware boundaries.
+  const escapedSpoken = spoken
+    .split(/\s+/)
+    .map(escapeRegExp)
+    .join("\\s+");
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedSpoken}(?![\\p{L}\\p{N}_])`, flags), () => written);
+}
+
 function applyDictionary(text: string, dictionary: string) {
   if (!dictionary) return text;
   return dictionary.split(/\r?\n/).reduce((result, line) => {
@@ -68,12 +81,7 @@ function applyDictionary(text: string, dictionary: string) {
     const spoken = parts[0].trim();
     const written = parts.slice(1).join("=>").trim();
     if (!spoken || !written) return result;
-    // `\b` is ASCII-only in JavaScript, so it never matches next to umlauts; use Unicode-aware boundaries.
-    const escapedSpoken = spoken
-      .split(/\s+/)
-      .map(escapeRegExp)
-      .join("\\s+");
-    return result.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedSpoken}(?![\\p{L}\\p{N}_])`, "giu"), () => written);
+    return replaceSpokenPhrase(result, spoken, written, "giu");
   }, text);
 }
 

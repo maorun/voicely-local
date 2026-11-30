@@ -1,7 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { CorrectionRetainer, memoryConfig, pendingCorrection, type CorrectionPair, type MemoryConfig } from "./correctionMemory";
+import { applyLearnedRules, CorrectionRetainer, DEFAULT_MEMORY_URL, memoryConfig, pendingCorrection, type CorrectionPair, type MemoryConfig } from "./correctionMemory";
 
 const memory: MemoryConfig = { url: "http://127.0.0.1:8888" };
+
+describe("applyLearnedRules", () => {
+  const tayless = { from: "Tayless", to: "Typeless" };
+  it("replaces the learned word at word boundaries", () => {
+    expect(applyLearnedRules("Wir nutzen Tayless.", [tayless])).toBe("Wir nutzen Typeless.");
+    expect(applyLearnedRules("Tayless Tayless", [tayless])).toBe("Typeless Typeless");
+    expect(applyLearnedRules("Mein Tayless-Team", [tayless])).toBe("Mein Typeless-Team");
+  });
+  it("keeps words that only contain the learned word", () => {
+    expect(applyLearnedRules("Taylessy kommt", [tayless])).toBe("Taylessy kommt");
+    expect(applyLearnedRules("XTayless", [tayless])).toBe("XTayless");
+    expect(applyLearnedRules("Bärchen", [{ from: "Bär", to: "Hund" }])).toBe("Bärchen");
+  });
+  it("is case-sensitive and ignores empty or identical rules", () => {
+    expect(applyLearnedRules("tayless", [tayless])).toBe("tayless");
+    expect(applyLearnedRules("Tayless", [{ from: "Tayless", to: "Tayless" }, { from: "", to: "X" }])).toBe("Tayless");
+  });
+  it("escapes regular expression characters and keeps $ literal", () => {
+    expect(applyLearnedRules("x.y und xzy", [{ from: "x.y", to: "a$&b" }])).toBe("a$&b und xzy");
+  });
+  it("applies several rules in order, so a later rule sees the output of an earlier one", () => {
+    expect(applyLearnedRules("Tayless und Mikrofn", [tayless, { from: "Mikrofn", to: "Mikrofon" }])).toBe("Typeless und Mikrofon");
+    // Rust never stores a chain such as A to B and B to C. This test documents the order dependence of the function.
+    expect(applyLearnedRules("Alpha", [{ from: "Alpha", to: "Beta" }, { from: "Beta", to: "Gamma" }])).toBe("Gamma");
+    expect(applyLearnedRules("Alpha", [{ from: "Beta", to: "Gamma" }, { from: "Alpha", to: "Beta" }])).toBe("Beta");
+  });
+});
+
+describe("DEFAULT_MEMORY_URL", () => {
+  it("uses localhost, because the Hindsight server may listen on IPv6 only", () => {
+    expect(DEFAULT_MEMORY_URL).toBe("http://localhost:8888");
+  });
+});
 
 describe("memoryConfig", () => {
   it("sends no request while the option is off or the address is not confirmed", () => {
