@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useRef, useState } from "react";
-import { buildHistoryExport, type DictationEntry, type HistoryExportFormat } from "../history";
+import { buildHistoryExport, computeDailyStats, type DictationEntry, type HistoryExportFormat } from "../history";
 
 /** Shows the local dictation history with search, open, copy and delete actions. */
 export default function HistoryView({
@@ -25,6 +25,7 @@ export default function HistoryView({
       .toLocaleLowerCase()
       .includes(historyQuery.trim().toLocaleLowerCase()),
   );
+  const dailyStats = computeDailyStats(history).slice(0, 7);
   // Export the visible entries. Rust opens the save dialog and writes the file, so the WebView never picks the path.
   async function exportEntries(format: HistoryExportFormat) {
     if (exportingRef.current) return;
@@ -77,6 +78,38 @@ export default function HistoryView({
           </button>
         )}
       </div>
+      {dailyStats.length > 0 && (
+        <details className="daily-stats">
+          <summary>
+            Statistik der letzten Tage <span>⌄</span>
+          </summary>
+          <table>
+            <thead>
+              <tr>
+                <th>Tag</th>
+                <th>Wörter</th>
+                <th>Diktate</th>
+                <th>Median WPM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dailyStats.map((day) => (
+                <tr key={day.day}>
+                  <td>
+                    {new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" }).format(
+                      new Date(`${day.day}T12:00:00`),
+                    )}
+                  </td>
+                  <td>{day.words.toLocaleString("de-DE")}</td>
+                  <td>{day.dictations}</td>
+                  <td>{day.medianWpm ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>Median pro Tag, nur Aufnahmedauer. Alle Werte stammen aus dem lokalen Verlauf.</p>
+        </details>
+      )}
       <input
         className="history-search"
         value={historyQuery}
