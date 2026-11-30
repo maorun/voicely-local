@@ -44,6 +44,15 @@ No open entry.
 - **Goal:** Draw a level meter from the existing audio level value, show the elapsed seconds, and add a cancel button that discards the recording without a transcription.
 - **Acceptance test:** The overlay shows a moving level during speech. The cancel button stops the recording, writes no history entry and pastes nothing.
 
+### Add a question mark to a spoken question when Whisper writes none
+
+- **Rank:** Feature model. Total 29/40 (dictation 8, privacy 8, harmony 7, safety 6). Effort S. Estimate.
+- **Area:** feature, text-cleanup, i18n.
+- **Code:** `src/text.ts` (`finishSentences`, `LanguageRules`), `src/text.test.ts`.
+- **Problem:** `finishSentences` adds a period to each sentence that has no end mark. Whisper Small often writes no `?` for a spoken question, so a question ends with a period.
+- **Goal:** Add a question rule to each language group. A sentence that starts with a question word gets a `?` instead of the period. Use a fixed word list for each language. Keep a sentence that already has an end mark. Make the rule active at the standard and strong level only.
+- **Acceptance test:** `polishTranscript("wie spät ist es", …, "de")` ends with `?`. `polishTranscript("what time is it", …, "en")` ends with `?`. A sentence with a `?` from Whisper stays unchanged. With the level `light`, the sentence keeps the period.
+
 ### Add English spoken punctuation and select the rules by language
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 8, harmony 6, safety 6). Effort S. Estimate.
