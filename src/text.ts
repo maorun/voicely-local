@@ -1,9 +1,10 @@
 export type Tone = "neutral" | "professional" | "casual";
 export type ProcessingLevel = "light" | "standard" | "strong";
 
-const fillerWords = ["äh", "ähm", "eh", "hm", "mhm", "äh also", "also äh", "sozusagen", "quasi", "im prinzip", "eigentlich", "halt", "you know", "um", "uh"];
-// Spoken punctuation must be a whole word, otherwise words such as "Kommando" or "Punktzahl" are split.
-const spokenPunctuation: Array<[RegExp, string]> = [
+const germanFillerWords = ["äh", "ähm", "eh", "hm", "mhm", "äh also", "also äh", "sozusagen", "quasi", "im prinzip", "eigentlich", "halt"];
+const englishFillerWords = ["um", "uh", "you know", "like", "basically", "actually", "sort of", "kind of", "i mean"];
+
+const germanSpokenPunctuation: Array<[RegExp, string]> = [
   [/\s+komma(?![\p{L}\p{N}])[ \t]*/giu, ", "], [/\s+punkt(?![\p{L}\p{N}])[ \t]*/giu, ". "], [/\s+doppelpunkt(?![\p{L}\p{N}])[ \t]*/giu, ": "],
   [/\s+semikolon(?![\p{L}\p{N}])[ \t]*/giu, "; "], [/\s+strichpunkt(?![\p{L}\p{N}])[ \t]*/giu, "; "],
   [/\s+ausrufezeichen(?![\p{L}\p{N}])[ \t]*/giu, "! "], [/\s+fragezeichen(?![\p{L}\p{N}])[ \t]*/giu, "? "],
@@ -12,19 +13,30 @@ const spokenPunctuation: Array<[RegExp, string]> = [
   [/\s+neue zeile(?![\p{L}\p{N}])\s*/giu, "\n"],
 ];
 
+const englishSpokenPunctuation: Array<[RegExp, string]> = [
+  [/\s+comma(?![\p{L}\p{N}])[ \t]*/giu, ", "], [/\s+(?:period|full stop)(?![\p{L}\p{N}])[ \t]*/giu, ". "], [/\s+colon(?![\p{L}\p{N}])[ \t]*/giu, ": "],
+  [/\s+semicolon(?![\p{L}\p{N}])[ \t]*/giu, "; "],
+  [/\s+(?:exclamation mark|exclamation point)(?![\p{L}\p{N}])[ \t]*/giu, "! "], [/\s+question mark(?![\p{L}\p{N}])[ \t]*/giu, "? "],
+  [/\s+dash(?![\p{L}\p{N}])[ \t]*/giu, " — "], [/\s+hyphen(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/\s+new paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"], [/\s+paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+new line(?![\p{L}\p{N}])\s*/giu, "\n"],
+];
+
 /** Applies only deterministic, on-device transformations; it never calls a model or service. */
-export function polishTranscript(input: string, tone: Tone, level: ProcessingLevel, dictionary: string) {
+export function polishTranscript(input: string, tone: Tone, level: ProcessingLevel, dictionary: string, language = "de") {
+  const isEnglish = language.toLowerCase().startsWith("en");
+  const punctuation = isEnglish ? englishSpokenPunctuation : germanSpokenPunctuation;
   let text = input.normalize("NFC").replace(/\r\n?/g, "\n").replace(/^\s*(?:\[(?:MUSIK|APPLAUSE|UNVERSTÄNDLICH|BLANK_AUDIO)\]|\((?:Musik|Applaus)\))\s*/giu, "");
-  for (const [pattern, replacement] of spokenPunctuation) text = text.replace(pattern, replacement);
-  if (level !== "light") text = resolveTimeCorrections(text);
-  if (level !== "light") text = removeFillers(text, level);
+  for (const [pattern, replacement] of punctuation) text = text.replace(pattern, replacement);
+  if (!isEnglish && level !== "light") text = resolveTimeCorrections(text);
+  if (level !== "light") text = removeFillers(text, level, isEnglish);
   text = removeDirectRepetitions(text);
-  if (level === "strong") text = removeSimpleFalseStarts(text);
+  if (level === "strong") text = removeSimpleFalseStarts(text, isEnglish);
   text = applyDictionary(text, dictionary);
-  text = formatEnumerations(text);
+  text = formatEnumerations(text, isEnglish);
   text = normalizeSpacing(text);
   text = finishSentences(text);
-  return applyTone(text, tone);
+  return applyTone(text, tone, isEnglish);
 }
 
 function resolveTimeCorrections(text: string) {
@@ -43,8 +55,9 @@ function resolveTimeCorrections(text: string) {
   return text;
 }
 
-function removeFillers(text: string, level: ProcessingLevel) {
-  const active = level === "strong" ? fillerWords : fillerWords.filter((word) => !["also", "im prinzip"].includes(word));
+function removeFillers(text: string, level: ProcessingLevel, isEnglish = false) {
+  const fillers = isEnglish ? englishFillerWords : germanFillerWords;
+  const active = level === "strong" ? fillers : fillers.filter((word) => !["also", "im prinzip", "like", "actually"].includes(word));
   const pattern = new RegExp(`(^|[\\s,])(?:${active.map(escapeRegExp).join("|")})(?=[\\s,.!?]|$)[,.]?`, "giu");
   return text.replace(pattern, "$1");
 }
@@ -53,9 +66,10 @@ function removeDirectRepetitions(text: string) {
   return text.replace(/(?<![\p{L}\p{N}_'-])([\p{L}][\p{L}'-]*)\s+\1(?![\p{L}\p{N}_'-])/giu, "$1");
 }
 
-// Handles only the unambiguous spoken pattern "… nein, <replacement>" without guessing intent.
-function removeSimpleFalseStarts(text: string) {
-  return text.replace(/\b(?:nein|korrektur),\s+/giu, "");
+// Handles only unambiguous spoken false start patterns without guessing intent.
+function removeSimpleFalseStarts(text: string, isEnglish = false) {
+  const pattern = isEnglish ? /\b(?:no|correction),\s+/giu : /\b(?:nein|korrektur),\s+/giu;
+  return text.replace(pattern, "");
 }
 
 /**
@@ -85,7 +99,10 @@ function applyDictionary(text: string, dictionary: string) {
   }, text);
 }
 
-function formatEnumerations(text: string) {
+function formatEnumerations(text: string, isEnglish = false) {
+  if (isEnglish) {
+    return text.replace(/\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b\s*[:,]?\s*/giu, "\n• ");
+  }
   return text.replace(/\b(?:erstens|zweitens|drittens|viertens|fünftens|sechstens|siebtens|achtens|neuntens|zehntens)\b\s*[:,]?\s*/giu, "\n• ");
 }
 
@@ -105,7 +122,12 @@ function finishSentences(text: string) {
   return paragraphs.filter(Boolean).join("\n\n");
 }
 
-function applyTone(text: string, tone: Tone) {
+function applyTone(text: string, tone: Tone, isEnglish = false) {
+  if (isEnglish) {
+    if (tone === "professional") return text.replace(/\bhi\b/giu, "Dear Sir or Madam,").replace(/\bthanks\b/giu, "Thank you very much");
+    if (tone === "casual") return text.replace(/\bdear sir or madam\b/giu, "Hi").replace(/\bthank you very much\b/giu, "Thanks");
+    return text;
+  }
   if (tone === "professional") return text.replace(/\bhi\b/giu, "Guten Tag").replace(/\bdanke dir\b/giu, "Vielen Dank");
   if (tone === "casual") return text.replace(/\bguten tag\b/giu, "Hallo").replace(/\bvielen dank\b/giu, "Danke");
   return text;

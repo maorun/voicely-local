@@ -174,15 +174,6 @@ No open entry.
 
 ## Priority 4
 
-### Detect the dictation language automatically
-
-- **Rank:** Feature model. Total 20/40 (dictation 6, privacy 6, harmony 4, safety 4). Effort M. Estimate.
-- **Area:** feature, whisper, i18n.
-- **Code:** `src-tauri/src/bin/whisper-worker.rs`, `src-tauri/src/lib.rs` (`transcribe_local`), `src/App.tsx`.
-- **Problem:** The language setting is fixed for each dictation. A bilingual user changes the setting before each language change.
-- **Goal:** Add an automatic option that uses the Whisper language detection, and return the detected language with the transcript. Select the cleanup rules from the detected language, and show the language in the history entry.
-- **Acceptance test:** An English dictation with the automatic option returns `en` and applies the English cleanup rules. The fixed options keep their behavior.
-
 ### Learn from user corrections with a local Hindsight memory
 
 - **Rank:** Feature model. Total 20/40 (dictation 7, privacy 5, harmony 4, safety 4). Effort M. Estimate.
