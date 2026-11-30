@@ -53,15 +53,6 @@ No open entry.
 - **Goal:** Draw a level meter from the existing audio level value, show the elapsed seconds, and add a cancel button that discards the recording without a transcription.
 - **Acceptance test:** The overlay shows a moving level during speech. The cancel button stops the recording, writes no history entry and pastes nothing.
 
-### Restore the previous clipboard after an automatic paste
-
-- **Rank:** Feature model. Total 28/40 (dictation 7, privacy 9, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** feature, paste, privacy.
-- **Code:** `src-tauri/src/lib.rs` (`paste_into_active_app`), `src/App.tsx`.
-- **Problem:** The paste path writes the dictation into the system clipboard and leaves it there. The dictated text stays available to every app that reads the clipboard.
-- **Goal:** Read the current clipboard content before the paste, and write it back after a short delay. Keep the dictation in the clipboard when the paste fails, so the user can paste manually.
-- **Acceptance test:** A clipboard with a known value holds the same value about 1 second after a successful auto-paste. A failed paste keeps the dictated text in the clipboard.
-
 ### Add English spoken punctuation and select the rules by language
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 8, harmony 6, safety 6). Effort S. Estimate.
