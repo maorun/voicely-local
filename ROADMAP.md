@@ -100,15 +100,6 @@ No open entry.
 - **Goal:** Show each partial download on startup with its size, and offer a resume action and a discard action. Reuse the existing range request and the SHA-256 validation.
 - **Acceptance test:** A download that stops at 40 percent continues from 40 percent after a restart. The discard action removes the `.part` file.
 
-### Show local dictation statistics
-
-- **Rank:** Feature model. Total 22/40 (dictation 6, privacy 7, harmony 5, safety 4). Effort S. Estimate.
-- **Area:** feature, history, ui.
-- **Code:** `src/history.ts`, `src/App.tsx`.
-- **Problem:** The app shows the word count and the WPM of one dictation. A user cannot see the dictated words per day or the WPM trend.
-- **Goal:** Compute the daily word count, the dictation count and the median WPM from the local history, and show them in a small view. Use the recording duration only.
-- **Acceptance test:** A unit test with entries of 2 days returns 2 day groups with the correct word count and the correct median WPM.
-
 ### Export and import the settings
 
 - **Rank:** Feature model. Total 22/40 (dictation 5, privacy 7, harmony 6, safety 4). Effort S. Estimate.
