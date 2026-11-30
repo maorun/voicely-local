@@ -53,15 +53,6 @@ No open entry.
 - **Goal:** Draw a level meter from the existing audio level value, show the elapsed seconds, and add a cancel button that discards the recording without a transcription.
 - **Acceptance test:** The overlay shows a moving level during speech. The cancel button stops the recording, writes no history entry and pastes nothing.
 
-### Show a menu-bar item with the recording state
-
-- **Rank:** Feature model. Total 29/40 (dictation 8, privacy 8, harmony 7, safety 6). Effort M. Estimate.
-- **Area:** feature, macos, ui.
-- **Code:** `src-tauri/src/lib.rs` (`run`), `src-tauri/tauri.conf.json`, `src/App.tsx`.
-- **Problem:** The app shows its state only in the main window and in the overlay. A user with a hidden main window cannot see whether a dictation runs.
-- **Goal:** Add a macOS menu-bar item with a tray icon. Change the icon for idle, recording and rewriting. Add menu entries for start, stop and open main window.
-- **Acceptance test:** The installed bundle shows the menu-bar item. The icon changes on a dictation start and returns to idle after the paste.
-
 ### Restore the previous clipboard after an automatic paste
 
 - **Rank:** Feature model. Total 28/40 (dictation 7, privacy 9, harmony 6, safety 6). Effort S. Estimate.

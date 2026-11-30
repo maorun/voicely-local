@@ -1,6 +1,6 @@
 [package]
 name = "voicely-local"
-version = "0.1.5"
+version = "0.1.6"
 default-run = "voicely-local"
 description = "A private, local-first voice writing assistant"
 authors = ["You"]
@@ -29,7 +29,7 @@ llm-worker = ["dep:llama-cpp-2", "dep:encoding_rs"]
 tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
-tauri = { version = "2.11.5", features = [] }
+tauri = { version = "2.11.5", features = ["tray-icon", "image-png"] }
 tauri-plugin-clipboard-manager = "2.3.3"
 tauri-plugin-global-shortcut = "2.3.2"
 tauri-plugin-opener = "2.5.5"
