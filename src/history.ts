@@ -1,12 +1,39 @@
 export type DictationEntry = { id: string; createdAt: string; text: string; raw: string; language: string; durationSeconds?: number };
+// maxEntries: highest number of kept entries. maxAgeDays: 0 keeps entries of any age.
+export type HistoryRetention = { maxEntries: number; maxAgeDays: number };
 const KEY = "voicely-dictation-history";
-const MAX_ENTRIES = 100;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const MAX_ENTRIES_LIMIT = 1000;
+export const DEFAULT_RETENTION: HistoryRetention = { maxEntries: 100, maxAgeDays: 0 };
 
-export function loadHistory(): DictationEntry[] {
-  try { const data = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(data) ? data.filter(isEntry).slice(0, MAX_ENTRIES) : []; } catch { return []; }
+export function normalizeRetention(value: Partial<HistoryRetention> | undefined): HistoryRetention {
+  const entries = Math.floor(Number(value?.maxEntries)); const days = Math.floor(Number(value?.maxAgeDays));
+  return {
+    maxEntries: Number.isFinite(entries) && entries >= 1 ? Math.min(entries, MAX_ENTRIES_LIMIT) : DEFAULT_RETENTION.maxEntries,
+    maxAgeDays: Number.isFinite(days) && days >= 1 ? days : 0,
+  };
 }
-export function saveHistory(entries: DictationEntry[]) { localStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX_ENTRIES))); }
-export function addHistoryEntry(entries: DictationEntry[], entry: DictationEntry) { const next = [entry, ...entries].slice(0, MAX_ENTRIES); saveHistory(next); return next; }
-export function removeHistoryEntry(entries: DictationEntry[], id: string) { const next = entries.filter((entry) => entry.id !== id); saveHistory(next); return next; }
+
+// Entries are ordered newest first. Remove each entry older than the age limit (an invalid date counts as expired), then keep the newest entries up to the count limit.
+export function applyRetention(entries: DictationEntry[], retention: Partial<HistoryRetention> = DEFAULT_RETENTION, now: number = Date.now()): DictationEntry[] {
+  const { maxEntries, maxAgeDays } = normalizeRetention(retention);
+  const cutoff = maxAgeDays > 0 ? now - maxAgeDays * DAY_MS : null;
+  const fresh = cutoff === null ? entries : entries.filter((entry) => { const created = Date.parse(entry.createdAt); return created >= cutoff; });
+  return fresh.slice(0, maxEntries);
+}
+
+export function loadHistory(retention: Partial<HistoryRetention> = DEFAULT_RETENTION, now: number = Date.now()): DictationEntry[] {
+  try {
+    const data = JSON.parse(localStorage.getItem(KEY) || "[]");
+    if (!Array.isArray(data)) return [];
+    const stored = data.filter(isEntry); const kept = applyRetention(stored, retention, now);
+    if (kept.length !== data.length) saveHistory(kept);
+    return kept;
+  } catch { return []; }
+}
+export function saveHistory(entries: DictationEntry[]) { try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch { /* A full or blocked storage keeps the in-memory list. */ } }
+// addHistoryEntry and removeHistoryEntry are pure. The caller saves the result with saveHistory.
+export function addHistoryEntry(entries: DictationEntry[], entry: DictationEntry, retention: Partial<HistoryRetention> = DEFAULT_RETENTION, now: number = Date.now()) { return applyRetention([entry, ...entries], retention, now); }
+export function removeHistoryEntry(entries: DictationEntry[], id: string) { return entries.filter((entry) => entry.id !== id); }
 export function clearHistory() { localStorage.removeItem(KEY); }
-function isEntry(value: unknown): value is DictationEntry { return Boolean(value && typeof value === "object" && "id" in value && "text" in value && "createdAt" in value); }
+function isEntry(value: unknown): value is DictationEntry { return Boolean(value && typeof value === "object" && "id" in value && "text" in value && "createdAt" in value && typeof value.id === "string" && value.id !== "" && typeof value.text === "string" && typeof value.createdAt === "string"); }
