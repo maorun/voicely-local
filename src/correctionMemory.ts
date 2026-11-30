@@ -1,8 +1,11 @@
+import { replaceSpokenPhrase } from "./text";
+
 // Optional, loopback-only Hindsight memory for user corrections.
 // The native command `validate_correction_memory_url` is the only address authority, and the native side
 // enforces the pair size limits. This module decides when a request is allowed and keeps retains in order.
 
-export const DEFAULT_MEMORY_URL = "http://127.0.0.1:8888";
+// localhost resolves to both IPv4 and IPv6 loopback; a server bound only to ::1 is reachable through it.
+export const DEFAULT_MEMORY_URL = "http://localhost:8888";
 export type MemoryConfig = { url: string };
 /** Result of the native address check for one exact settings value. `normalized` is null when the address is rejected. */
 export type MemoryUrlCheck = { url: string; normalized: string | null; error: string };
@@ -12,6 +15,17 @@ export type CorrectionPair = { documentId: string; polished: string; edited: str
 /** Returns the config for native requests, or null when the option is off or the current address is not confirmed as loopback. */
 export function memoryConfig(enabled: boolean, check: MemoryUrlCheck | null, currentUrl: string): MemoryConfig | null {
   return enabled && check?.url === currentUrl && check.normalized ? { url: check.normalized } : null;
+}
+
+/** A single-word replacement learned from one stored correction. */
+export type LearnedRule = { from: string; to: string };
+
+/**
+ * Applies the learned replacements in order, with the same whole-word boundaries as the personal dictionary.
+ * Matching is case-sensitive, and the replacement is a literal string.
+ */
+export function applyLearnedRules(text: string, rules: LearnedRule[]): string {
+  return rules.reduce((result, rule) => (!rule.from || rule.from === rule.to ? result : replaceSpokenPhrase(result, rule.from, rule.to, "gu")), text);
 }
 
 /** Returns the pair to retain when the user changed a polished dictation, otherwise null. */

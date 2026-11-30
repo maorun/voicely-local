@@ -1,11 +1,12 @@
 //! Optional connection to a self-hosted, loopback-only Hindsight memory server.
 //!
-//! The app retains pairs of polished and user-edited dictation text, and recalls
-//! them as examples before the `correct` action and before a rewrite. Every
-//! failure is silent for the dictation path: without a reachable server, the
-//! instruction stays exactly the same as without this feature.
+//! The app retains pairs of polished and user-edited dictation text. It recalls
+//! them as examples before the `correct` action and before a rewrite, and it
+//! applies single-word replacements from them to every dictation (`learned_rules`).
+//! Every failure is silent for the dictation path: without a reachable server,
+//! the instruction and the dictated text stay exactly the same as without this feature.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{net::IpAddr, time::Duration};
 
 pub const BANK_ID: &str = "voicely-corrections";
@@ -13,6 +14,8 @@ const CORRECTION_TAG: &str = "voicely-correction";
 const MAX_PAIR_CHARS: usize = 2_000;
 const MAX_QUERY_CHARS: usize = 500;
 const MAX_EXAMPLES: usize = 5;
+const MAX_LEARNED_RULES: usize = 10;
+const MAX_RULE_CHARS: usize = 64;
 const MAX_EXAMPLE_SIDE_CHARS: usize = 300;
 const MAX_EXAMPLES_CHARS: usize = 1_500;
 const RECALL_MAX_TOKENS: u32 = 512;
@@ -56,7 +59,7 @@ pub fn retain_correction(config: &MemoryConfig, document_id: &str, polished: &st
             "content": format!("Voicely-Diktat wurde vom Nutzer korrigiert.\nPoliert: {polished}\nKorrigiert: {edited}"),
             "context": "voicely dictation correction by the user",
             "document_id": document_id,
-            "metadata": { "kind": "correction", "polished": polished, "edited": edited },
+            "metadata": { "kind": "correction", "polished": polished, "edited": edited, "at": utc_timestamp() },
             "tags": [CORRECTION_TAG],
         }],
     });
@@ -70,9 +73,8 @@ struct RecallResponse { #[serde(default)] results: Vec<RecallResult> }
 #[derive(Deserialize)]
 struct RecallResult { #[serde(default)] text: String, #[serde(default)] metadata: Option<serde_json::Map<String, serde_json::Value>> }
 
-/// Recalls related corrections. Returns an empty list for a disabled option, an invalid address,
-/// an unreachable server or an unexpected response. It never fails the caller.
-pub fn recall_examples(config: Option<&MemoryConfig>, query: &str) -> Vec<MemoryExample> {
+/// Fetches the raw recall results for one query. Every failure returns an empty list, so the caller keeps its base behavior.
+fn recall_results(config: Option<&MemoryConfig>, query: &str) -> Vec<RecallResult> {
     let Some(config) = config else { return Vec::new(); };
     let Ok(base) = validate_loopback_url(&config.url) else { return Vec::new(); };
     let query = clip(query.trim(), MAX_QUERY_CHARS);
@@ -84,17 +86,88 @@ pub fn recall_examples(config: Option<&MemoryConfig>, query: &str) -> Vec<Memory
     // Read at most the size limit plus one byte, so an oversized response is detected and ignored.
     let mut body = Vec::new();
     if std::io::Read::read_to_end(&mut std::io::Read::take(response, MAX_RECALL_RESPONSE_BYTES + 1), &mut body).is_err() || body.len() as u64 > MAX_RECALL_RESPONSE_BYTES { return Vec::new(); }
-    let Ok(parsed) = serde_json::from_slice::<RecallResponse>(&body) else { return Vec::new(); };
+    serde_json::from_slice::<RecallResponse>(&body).map(|parsed| parsed.results).unwrap_or_default()
+}
+
+/// UTC timestamp with a fixed format, so that lexicographic order equals time order.
+fn utc_timestamp() -> String { chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string() }
+
+/// Returns the stored pair of a recalled result, or None for a plain note.
+fn pair_of(result: &RecallResult) -> Option<(String, String)> {
+    let metadata = result.metadata.as_ref()?;
+    Some((metadata.get("polished")?.as_str()?.to_string(), metadata.get("edited")?.as_str()?.to_string()))
+}
+
+/// Recalls related corrections. Returns an empty list for a disabled option, an invalid address,
+/// an unreachable server or an unexpected response. It never fails the caller.
+pub fn recall_examples(config: Option<&MemoryConfig>, query: &str) -> Vec<MemoryExample> {
     let mut examples: Vec<MemoryExample> = Vec::new();
-    for result in parsed.results {
-        let example = match result.metadata.as_ref().and_then(|m| Some((m.get("polished")?.as_str()?, m.get("edited")?.as_str()?))) {
-            Some((polished, edited)) => MemoryExample::Pair { polished: polished.to_string(), edited: edited.to_string() },
+    for result in recall_results(config, query) {
+        let example = match pair_of(&result) {
+            Some((polished, edited)) => MemoryExample::Pair { polished, edited },
             None => MemoryExample::Note(result.text),
         };
         if !examples.contains(&example) { examples.push(example); }
         if examples.len() >= MAX_EXAMPLES { break; }
     }
     examples
+}
+
+/// A single-word replacement that the user taught once, for example `Tayless` to `Typeless`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct LearnedRule { pub from: String, pub to: String }
+
+/// Derives one word replacement from a stored pair. Returns None unless exactly one word changed.
+pub fn word_rule(polished: &str, edited: &str) -> Option<LearnedRule> {
+    let a: Vec<&str> = polished.split_whitespace().collect();
+    let b: Vec<&str> = edited.split_whitespace().collect();
+    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let max_suffix = a.len().min(b.len()) - prefix;
+    let suffix = a.iter().rev().zip(b.iter().rev()).take(max_suffix).take_while(|(x, y)| x == y).count();
+    if a.len() - prefix - suffix != 1 || b.len() - prefix - suffix != 1 { return None; }
+    let from = word_core(a[prefix])?;
+    let to = word_core(b[prefix])?;
+    // Short words produce too many false matches, so the rule needs at least three characters.
+    if from.chars().count() < 3 || from == to { return None; }
+    Some(LearnedRule { from, to })
+}
+
+/// True when `word` occurs as a whole word in `text`, where any non-alphanumeric character separates words.
+fn contains_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric()).any(|part| part == word)
+}
+
+/// Strips leading and trailing punctuation, so `Tayless.` and `Tayless,` match the same word.
+fn word_core(token: &str) -> Option<String> {
+    let core = token.trim_matches(|c: char| !c.is_alphanumeric());
+    (!core.is_empty()).then(|| core.to_string())
+}
+
+/// Sorts stored pairs by their "at" value, newest first. Equal or missing timestamps fall back to the text, so the
+/// order never depends on the order in which the server returns the results.
+fn sort_newest_first(pairs: &mut [(String, String, String)]) {
+    pairs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| (&b.1, &b.2).cmp(&(&a.1, &a.2))));
+}
+
+/// Returns up to `MAX_LEARNED_RULES` word replacements for the recalled pairs of one dictation.
+/// Pairs are applied newest first. A newer rule wins over an older rule for the same `from` word, and an older rule
+/// is dropped when it would chain with a newer one (A to B and B to C), so a new correction takes effect.
+pub fn learned_rules(config: Option<&MemoryConfig>, text: &str) -> Vec<LearnedRule> {
+    let mut pairs: Vec<(String, String, String)> = recall_results(config, text).iter().filter_map(|result| {
+        let (polished, edited) = pair_of(result)?;
+        let at = result.metadata.as_ref().and_then(|m| m.get("at")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        Some((at, polished, edited))
+    }).collect();
+    sort_newest_first(&mut pairs);
+    let mut rules: Vec<LearnedRule> = Vec::new();
+    for (_at, polished, edited) in pairs {
+        let Some(rule) = word_rule(&polished, &edited) else { continue; };
+        if rule.from.chars().count() > MAX_RULE_CHARS || rule.to.chars().count() > MAX_RULE_CHARS { continue; }
+        let conflicts = rules.iter().any(|accepted| accepted.from == rule.from || accepted.to == rule.from || accepted.from == rule.to || contains_word(&rule.to, &accepted.from) || contains_word(&accepted.to, &rule.from));
+        if !conflicts { rules.push(rule); }
+        if rules.len() >= MAX_LEARNED_RULES { break; }
+    }
+    rules
 }
 
 /// Builds the instruction for one rewrite: the base instruction plus recalled examples, or the base instruction alone.
@@ -293,8 +366,93 @@ mod tests {
         assert_eq!(bodies[0]["async"], true);
         assert_eq!(item["document_id"], "dictation-1");
         assert_eq!(item["tags"], serde_json::json!(["voicely-correction"]));
-        assert_eq!(item["metadata"], serde_json::json!({ "kind": "correction", "polished": "Wir nutzen Tayless.", "edited": "Wir nutzen Typeless." }));
+        assert_eq!(item["metadata"]["kind"], "correction");
+        assert_eq!(item["metadata"]["polished"], "Wir nutzen Tayless.");
+        assert_eq!(item["metadata"]["edited"], "Wir nutzen Typeless.");
+        assert!(item["metadata"]["at"].as_str().is_some_and(|at| at.ends_with('Z')));
         assert_eq!(bodies[1], serde_json::json!({ "query": "Tayless ist ein Tool", "budget": "low", "max_tokens": RECALL_MAX_TOKENS, "tags": ["voicely-correction"] }));
+    }
+
+    #[test]
+    fn word_rule_takes_only_a_single_changed_word() {
+        assert_eq!(word_rule("Wir nutzen Tayless.", "Wir nutzen Typeless."), Some(LearnedRule { from: "Tayless".into(), to: "Typeless".into() }));
+        assert_eq!(word_rule("Tayless", "Typeless"), Some(LearnedRule { from: "Tayless".into(), to: "Typeless".into() }));
+        // Punctuation alone and unchanged text are not replacements.
+        assert_eq!(word_rule("Tayless.", "Tayless,"), None);
+        assert_eq!(word_rule("Wir nutzen Tayless.", "Wir nutzen Tayless."), None);
+        // Two changed words, a deleted word or an inserted word need a full sentence example, not a rule.
+        assert_eq!(word_rule("Wir nutzen Tayless heute.", "Wir nutzen Typeless."), None);
+        assert_eq!(word_rule("ja ok", "ja"), None);
+        assert_eq!(word_rule("Ja, ok", "Ja, ok heute"), None);
+        // Short words would match too often.
+        assert_eq!(word_rule("Ja, na", "Ja, ok"), None);
+    }
+
+    #[test]
+    fn learned_rules_are_capped_deduplicated_and_never_chained() {
+        let (url, _requests, _bodies) = mock_hindsight();
+        let config = MemoryConfig { url };
+        // Twelve distinct pairs: only the first ten are returned, newest first, by the "at" value.
+        for i in 0..12 { assert_eq!(retain_correction(&config, &format!("cap-{i}"), &format!("Fehlera{i} hier"), &format!("Richtiga{i} hier")), Ok(true)); thread::sleep(Duration::from_millis(2)); }
+        let capped = learned_rules(Some(&config), "Text");
+        assert_eq!(capped.len(), MAX_LEARNED_RULES);
+        // The newest pairs win the cap: pair 11 comes first, pair 2 is the last one kept.
+        assert_eq!(capped[0], LearnedRule { from: "Fehlera11".into(), to: "Richtiga11".into() });
+        assert_eq!(capped[9], LearnedRule { from: "Fehlera2".into(), to: "Richtiga2".into() });
+
+        // Newest first: Alpha to Delta wins over the older Alpha to Beta, and Beta to Gamma chains with neither.
+        let (url, _requests, _bodies) = mock_hindsight();
+        let config = MemoryConfig { url };
+        assert_eq!(retain_correction(&config, "chain-1", "Alpha hier", "Beta hier"), Ok(true));
+        thread::sleep(Duration::from_millis(2));
+        assert_eq!(retain_correction(&config, "chain-2", "Beta hier", "Gamma hier"), Ok(true));
+        thread::sleep(Duration::from_millis(2));
+        assert_eq!(retain_correction(&config, "chain-3", "Alpha hier", "Delta hier"), Ok(true));
+        assert_eq!(learned_rules(Some(&config), "Text"), vec![LearnedRule { from: "Alpha".into(), to: "Delta".into() }, LearnedRule { from: "Beta".into(), to: "Gamma".into() }]);
+
+        // A correction of an applied replacement replaces it: Alpha to Beta, then Beta to Gamma drops the older rule.
+        let (url, _requests, _bodies) = mock_hindsight();
+        let config = MemoryConfig { url };
+        assert_eq!(retain_correction(&config, "fix-1", "Alpha hier", "Beta hier"), Ok(true));
+        thread::sleep(Duration::from_millis(2));
+        assert_eq!(retain_correction(&config, "fix-2", "Beta hier", "Gamma hier"), Ok(true));
+        assert_eq!(learned_rules(Some(&config), "Text"), vec![LearnedRule { from: "Beta".into(), to: "Gamma".into() }]);
+
+        // Reverse order: the newer Alpha to Beta wins, and the older Beta to Gamma is dropped as its chain partner.
+        let (url, _requests, _bodies) = mock_hindsight();
+        let config = MemoryConfig { url };
+        assert_eq!(retain_correction(&config, "rev-1", "Beta hier", "Gamma hier"), Ok(true));
+        thread::sleep(Duration::from_millis(2));
+        assert_eq!(retain_correction(&config, "rev-2", "Alpha hier", "Beta hier"), Ok(true));
+        assert_eq!(learned_rules(Some(&config), "Text"), vec![LearnedRule { from: "Alpha".into(), to: "Beta".into() }]);
+
+        // A replacement longer than the limit is not stored as a rule.
+        let (url, _requests, _bodies) = mock_hindsight();
+        let config = MemoryConfig { url };
+        let long = "x".repeat(MAX_RULE_CHARS + 1);
+        assert_eq!(retain_correction(&config, "long-1", &format!("{long} hier"), "Kurz hier"), Ok(true));
+        assert!(learned_rules(Some(&config), "Text").is_empty());
+    }
+
+    #[test]
+    fn pairs_without_or_with_equal_timestamps_sort_deterministically() {
+        let pair = |at: &str, polished: &str, edited: &str| (at.to_string(), polished.to_string(), edited.to_string());
+        // Legacy entries without "at" sort last. Equal timestamps sort by text, descending.
+        let mut forward = vec![pair("", "A hier", "B hier"), pair("2026-11-30T10:00:00.000Z", "C hier", "D hier"), pair("2026-11-30T10:00:00.000Z", "E hier", "F hier")];
+        let mut reversed = forward.iter().rev().cloned().collect::<Vec<_>>();
+        sort_newest_first(&mut forward);
+        sort_newest_first(&mut reversed);
+        assert_eq!(forward, reversed);
+        assert_eq!(forward.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), vec!["E hier", "C hier", "A hier"]);
+    }
+
+    #[test]
+    fn learned_rules_come_from_recalled_pairs_only() {
+        let (url, _requests, _bodies) = mock_hindsight();
+        let config = MemoryConfig { url };
+        assert!(learned_rules(None, "Wir nutzen Tayless.").is_empty());
+        assert_eq!(retain_correction(&config, "dictation-rule", "Wir nutzen Tayless.", "Wir nutzen Typeless."), Ok(true));
+        assert_eq!(learned_rules(Some(&config), "Wir nutzen Tayless."), vec![LearnedRule { from: "Tayless".into(), to: "Typeless".into() }]);
     }
 
     #[test]
