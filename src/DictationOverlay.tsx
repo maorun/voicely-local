@@ -1,6 +1,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import { DICTATION_PHASE_EVENT, isDictationPhase, overlayView, type DictationPhase, type DictationPhaseEvent } from "./dictationPhase";
+import { isCancelKey } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
 
 type LevelEvent = { level: number };
@@ -25,6 +26,13 @@ export default function DictationOverlay() {
     }));
   }, []);
 
+  // Escape in the overlay window uses the same cancel action as the button and the main window.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (isCancelKey(event)) void emit("dictation-cancel"); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const view = overlayView(phase);
   return <div className="dictation-overlay" aria-live="polite" data-phase={phase}>
     <button className="drag-handle" data-tauri-drag-region aria-label="Diktat-Leiste verschieben" title="Leiste verschieben">⠿</button>
@@ -35,7 +43,7 @@ export default function DictationOverlay() {
     <div><p>{view.label}</p><strong>{view.headline}</strong></div>
     <div className="overlay-actions">
       <span className="overlay-stop">{view.hint.split("\n").map((line, index) => <span key={line}>{index > 0 && <br/>}{line}</span>)}</span>
-      {view.showCancel && <button className="cancel-dictation" onClick={() => void emit("dictation-cancel")}>Abbrechen</button>}
+      {view.showCancel && <button className="cancel-dictation" onClick={() => void emit("dictation-cancel")}>Abbrechen · Esc</button>}
     </div>
   </div>;
 }

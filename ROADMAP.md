@@ -89,15 +89,6 @@ No open entry.
 - **Goal:** Add a setting for the maximum entry count and for a maximum age in days. Delete each entry that fails one of the two limits on load and on write.
 - **Acceptance test:** A unit test with an age limit of 1 day removes an entry with a `createdAt` value of 2 days ago. A count limit of 10 keeps 10 entries.
 
-### Cancel a running dictation or rewrite with Escape
-
-- **Rank:** Feature model. Total 27/40 (dictation 8, privacy 7, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** feature, dictation, ui.
-- **Code:** `src/App.tsx`, `src/DictationOverlay.tsx`, `src-tauri/src/lib.rs` (`cancel_local_rewrite`).
-- **Problem:** Only the rewrite has a cancel command. A recording and a transcription run to the end, and the user waits for a result that the user does not want.
-- **Goal:** Route the Escape key of the main window and of the overlay to one cancel action. Discard the recording, stop the transcription request, and restore the previous editor text.
-- **Acceptance test:** Escape during a recording restores the editor text and writes no history entry. Escape during a rewrite keeps the text before the rewrite.
-
 ### Select the tone and the processing level per application
 
 - **Rank:** Feature model. Total 26/40 (dictation 8, privacy 7, harmony 6, safety 5). Effort M. Estimate.

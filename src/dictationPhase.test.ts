@@ -10,11 +10,11 @@ describe("dictation phase", () => {
     expect(view.headline).toBe("Ich höre zu");
   });
 
-  it("marks local processing after the recording stopped", () => {
+  it("marks local processing after the recording stopped and keeps the cancel action", () => {
     const view = overlayView("processing");
     expect(view.showSpinner).toBe(true);
     expect(view.showLevelMeter).toBe(false);
-    expect(view.showCancel).toBe(false);
+    expect(view.showCancel).toBe(true);
     expect(view.headline).toContain("verarbeitet");
   });
 
