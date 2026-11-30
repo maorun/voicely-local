@@ -34,7 +34,7 @@ const views: Record<DictationPhase, OverlayView> = {
     hint: "Transkription läuft lokal",
     showLevelMeter: false,
     showSpinner: true,
-    showCancel: false,
+    showCancel: true,
   },
 };
 

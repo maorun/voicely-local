@@ -26,7 +26,90 @@ const WHISPER_MODELS: &[ModelSpec] = &[
 ];
 
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
-struct TranscriptionRequest { wav_base64: String, language: Option<String> }
+struct TranscriptionRequest { wav_base64: String, language: Option<String>, request_id: Option<String> }
+
+/// One running Whisper worker. `cancelled` tells the waiting thread that the exit came from a user cancel.
+struct RunningTranscription { child: Mutex<std::process::Child>, cancelled: std::sync::atomic::AtomicBool }
+/// Registry of running Whisper workers by request ID, so a cancel reaches only its own request.
+#[derive(Clone, Default)]
+struct TranscriptionState { running: Arc<Mutex<HashMap<String, Arc<RunningTranscription>>>>, cancelled_early: Arc<Mutex<std::collections::VecDeque<String>>> }
+
+/// A cancel can arrive while the request is still in flight to the worker start. Keep only a few such IDs; the oldest ID leaves first.
+const MAX_EARLY_CANCELS: usize = 16;
+
+const TRANSCRIPTION_CANCELLED: &str = "Transkription abgebrochen.";
+
+/// Kills the Whisper worker of one request. Returns false when no such worker runs, for example after it finished.
+fn kill_transcription(state: &TranscriptionState, request_id: &str) -> Result<bool, String> {
+    // Lock order: `cancelled_early` first, then `running`. `run_cancellable` registers first and checks the early set second,
+    // so a cancel is either found in the registry here or found in the early set there.
+    let mut early = state.cancelled_early.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+    let entry = state.running.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?.get(request_id).cloned();
+    let Some(entry) = entry else {
+        // Remember the cancel, so `run_cancellable` stops the worker of this request as soon as it exists.
+        if early.len() >= MAX_EARLY_CANCELS { early.pop_front(); }
+        early.push_back(request_id.to_string());
+        return Ok(false);
+    };
+    drop(early);
+    entry.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _ = entry.child.lock().map_err(|_| "Whisper-Worker konnte nicht gesperrt werden.")?.kill();
+    Ok(true)
+}
+
+/// Registers a started worker. A cancel that arrived between the worker start and this registration kills the worker now.
+fn register_running(state: &TranscriptionState, request_id: &str, entry: &Arc<RunningTranscription>) -> Result<(), String> {
+    match state.running.lock() {
+        Ok(mut running) => { running.insert(request_id.to_string(), entry.clone()); }
+        Err(_) => { if let Ok(mut child) = entry.child.lock() { let _ = child.kill(); let _ = child.wait(); } return Err("Whisper-Status konnte nicht gesperrt werden.".into()); }
+    }
+    if take_early_cancel(state, request_id).unwrap_or(false) {
+        entry.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut child) = entry.child.lock() { let _ = child.kill(); }
+    }
+    Ok(())
+}
+
+/// Removes and reports a cancel that arrived before the request had a running worker.
+fn take_early_cancel(state: &TranscriptionState, request_id: &str) -> Result<bool, String> {
+    let mut early = state.cancelled_early.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+    let before = early.len();
+    early.retain(|id| id != request_id);
+    Ok(early.len() != before)
+}
+
+/// Runs a worker process and returns its output. stdout and stderr drain concurrently from the start, so a chatty
+/// worker cannot block on a full pipe. A request ID makes the run cancellable through `kill_transcription`.
+fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, mut command: Command) -> Result<std::process::Output, String> {
+    // A cancel that arrived before the worker started prevents the start.
+    if let Some(id) = request_id { if take_early_cancel(state, id)? { return Err(TRANSCRIPTION_CANCELLED.into()); } }
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|e| format!("Integrierter Whisper-Worker konnte nicht gestartet werden: {e}"))?;
+    let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
+    let out_thread = thread::spawn(move || { let mut buffer = Vec::new(); if let Some(pipe) = out.as_mut() { let _ = pipe.read_to_end(&mut buffer); } buffer });
+    let err_thread = thread::spawn(move || { let mut buffer = Vec::new(); if let Some(pipe) = err.as_mut() { let _ = pipe.read_to_end(&mut buffer); } buffer });
+    let entry = Arc::new(RunningTranscription { child: Mutex::new(child), cancelled: std::sync::atomic::AtomicBool::new(false) });
+    if let Some(id) = request_id { register_running(state, id, &entry)?; }
+    let status = loop {
+        // Leave the loop on every error, so the registry entry and the output threads are always cleaned up.
+        match entry.child.lock() {
+            Ok(mut child) => match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => {}
+                Err(error) => break Err(format!("Whisper-Worker konnte nicht überwacht werden: {error}")),
+            },
+            Err(_) => break Err("Whisper-Worker konnte nicht gesperrt werden.".to_string()),
+        }
+        thread::sleep(Duration::from_millis(25));
+    };
+    // After a wait error the worker can still run. Kill and reap it, so the reader threads below reach end of file.
+    if status.is_err() { let mut child = entry.child.lock().unwrap_or_else(|poisoned| poisoned.into_inner()); let _ = child.kill(); let _ = child.wait(); }
+    // Always unregister, including after a cancel or a wait error.
+    if let Some(id) = request_id { if let Ok(mut running) = state.running.lock() { running.remove(id); } }
+    let (stdout, stderr) = (out_thread.join().unwrap_or_default(), err_thread.join().unwrap_or_default());
+    if entry.cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+    Ok(std::process::Output { status: status?, stdout, stderr })
+}
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)] #[serde(rename_all = "camelCase")]
 struct TranscriptionResult { text: String, language: String }
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
@@ -675,7 +758,7 @@ fn paste_into_active_app(app: AppHandle, restore_window: Option<bool>) -> Result
 }
 // Synchronous Tauri commands run on the main thread; `async` keeps Whisper and osascript calls off the UI thread.
 #[tauri::command(async)]
-fn transcribe_local(app: AppHandle, request: TranscriptionRequest) -> Result<TranscriptionResult, String> {
+fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: TranscriptionRequest) -> Result<TranscriptionResult, String> {
     let audio = STANDARD.decode(request.wav_base64).map_err(|_| "Ungültige Audiodaten")?;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?; fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis();
@@ -690,10 +773,9 @@ fn transcribe_local(app: AppHandle, request: TranscriptionRequest) -> Result<Tra
     if let Err(error) = file.write_all(&audio) { let _ = fs::remove_file(&input); return Err(format!("Audio konnte nicht an Whisper übergeben werden: {error}")); }
     drop(file);
     let transcription = (|| {
-        std::process::Command::new(whisper_worker_path(&app)?)
-            .args([active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto")])
-            .output()
-            .map_err(|e| format!("Integrierter Whisper-Worker konnte nicht gestartet werden: {e}"))
+        let mut command = std::process::Command::new(whisper_worker_path(&app)?);
+        command.args([active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto")]);
+        run_cancellable(state.inner(), request.request_id.as_deref(), command)
     })();
     let _ = fs::remove_file(&input);
     let result = transcription?;
@@ -712,6 +794,12 @@ fn transcribe_local(app: AppHandle, request: TranscriptionRequest) -> Result<Tra
     })
 }
 
+/// Stops the Whisper worker of a running transcription. A finished or unknown request is ignored.
+#[tauri::command]
+fn cancel_local_transcription(state: State<TranscriptionState>, request_id: String) -> Result<(), String> {
+    kill_transcription(state.inner(), &request_id).map(|_| ())
+}
+
 fn migrate_legacy_macos_data() {
     #[cfg(target_os = "macos")]
     if let Some(home) = std::env::var_os("HOME") {
@@ -724,7 +812,7 @@ fn migrate_legacy_macos_data() {
 
 pub fn run() {
     migrate_legacy_macos_data();
-    tauri::Builder::default().manage(DownloadState::default()).manage(LlmWorkerState::default()).setup(|app| {
+    tauri::Builder::default().manage(DownloadState::default()).manage(LlmWorkerState::default()).manage(TranscriptionState::default()).setup(|app| {
         WebviewWindowBuilder::new(app, "dictation", WebviewUrl::App("index.html?overlay=1".into()))
             .title("Voicely Diktat").inner_size(370.0, 96.0).center().decorations(false)
             .always_on_top(true).skip_taskbar(true).resizable(false).visible(false).build()?;
@@ -736,13 +824,75 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules])
       .run(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_kills_only_the_matching_transcription_worker() {
+        let state = TranscriptionState::default();
+        let runner = { let state = state.clone(); thread::spawn(move || { let mut command = Command::new("sleep"); command.arg("30"); run_cancellable(&state, Some("t1"), command) }) };
+        let started = Instant::now();
+        while state.running.lock().expect("lock").is_empty() { assert!(started.elapsed() < Duration::from_secs(5), "worker did not register"); thread::sleep(Duration::from_millis(10)); }
+        assert!(!kill_transcription(&state, "other").expect("kill other"));
+        assert!(state.running.lock().expect("lock").contains_key("t1"));
+        assert!(kill_transcription(&state, "t1").expect("kill t1"));
+        assert_eq!(runner.join().expect("join").expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
+        assert!(state.running.lock().expect("lock").is_empty());
+        assert!(!kill_transcription(&state, "t1").expect("kill finished"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_before_worker_start_prevents_the_worker() {
+        let state = TranscriptionState::default();
+        assert!(!kill_transcription(&state, "t3").expect("early cancel"));
+        let mut command = Command::new("echo"); command.arg("never");
+        assert_eq!(run_cancellable(&state, Some("t3"), command).expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
+        assert!(state.cancelled_early.lock().expect("lock").is_empty());
+        let mut command = Command::new("echo"); command.arg("again");
+        assert!(run_cancellable(&state, Some("t3"), command).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_between_worker_start_and_registration_kills_the_worker() {
+        let state = TranscriptionState::default();
+        let child = Command::new("sleep").arg("30").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("spawn");
+        let entry = Arc::new(RunningTranscription { child: Mutex::new(child), cancelled: std::sync::atomic::AtomicBool::new(false) });
+        // The cancel arrives after the spawn and before the registration, so it finds no registry entry.
+        assert!(!kill_transcription(&state, "t5").expect("early cancel"));
+        register_running(&state, "t5", &entry).expect("register");
+        assert!(entry.cancelled.load(std::sync::atomic::Ordering::SeqCst));
+        let status = entry.child.lock().expect("lock").wait().expect("wait");
+        assert!(!status.success());
+        assert!(state.cancelled_early.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn early_cancel_set_stays_bounded_and_drops_the_oldest_id() {
+        let state = TranscriptionState::default();
+        for index in 0..100 { let _ = kill_transcription(&state, &format!("t{index}")); }
+        let early = state.cancelled_early.lock().expect("lock");
+        assert_eq!(early.len(), MAX_EARLY_CANCELS);
+        assert_eq!(early.front().map(String::as_str), Some("t84"));
+        assert_eq!(early.back().map(String::as_str), Some("t99"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finished_transcription_worker_returns_its_output_and_unregisters() {
+        let state = TranscriptionState::default();
+        let mut command = Command::new("echo"); command.arg("hallo");
+        let output = run_cancellable(&state, Some("t2"), command).expect("output");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hallo");
+        assert!(state.running.lock().expect("lock").is_empty());
+    }
 
     #[test]
     fn cancel_before_generation_start_is_consumed_once() {

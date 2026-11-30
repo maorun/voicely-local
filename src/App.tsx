@@ -10,6 +10,7 @@ import { polishTranscript, type ProcessingLevel } from "./text";
 import Onboarding from "./Onboarding";
 import VoiceCommandsSettings from "./VoiceCommandsSettings";
 import { acceleratorFromKeyboardEvent, canonicalShortcut, ShortcutRegistration, type GlobalShortcutApi, type ShortcutState } from "./shortcuts";
+import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "./cancelDictation";
 import { addHistoryEntry, clearHistory, loadHistory, removeHistoryEntry, type DictationEntry } from "./history";
 import { disposeWhenUnmounted } from "./events";
 import { whisperActionPresentation, type WhisperAction } from "./whisperModels";
@@ -65,7 +66,7 @@ export default function App() {
   // Track a baseline only while the memory is active, so an edit made with the option off is never sent later.
   function setCorrectionBaseline(baseline: CorrectionBaseline | null) { retainer.setBaseline(activeMemory ? baseline : null); }
   useEffect(() => { if (!activeMemory) retainer.setBaseline(null); }, [activeMemory]);
-  const recordingKindRef = useRef<"dictation" | "command" | null>(null); const pendingStopRef = useRef<"dictation" | "command" | null>(null); const generatedWordsRef = useRef(0); const stopRef = useRef<Recording | null>(null); const silenceStartedAtRef = useRef<number | null>(null); const autoStoppingRef = useRef(false); const pushHeldRef = useRef(false); const commandPushHeldRef = useRef(false); const rewriteRequestRef = useRef<string | null>(null); const cancelRef = useRef<() => void>(() => undefined); const shortcutActionRef = useRef<(state: "Pressed" | "Released") => void>(() => undefined); const commandShortcutActionRef = useRef<(state: "Pressed" | "Released") => void>(() => undefined);
+  const recordingKindRef = useRef<"dictation" | "command" | null>(null); const pendingStopRef = useRef<"dictation" | "command" | null>(null); const generatedWordsRef = useRef(0); const stopRef = useRef<Recording | null>(null); const silenceStartedAtRef = useRef<number | null>(null); const autoStoppingRef = useRef(false); const pushHeldRef = useRef(false); const commandPushHeldRef = useRef(false); const rewriteRequestRef = useRef<string | null>(null); const cancelRef = useRef<() => void>(() => undefined); const dictationRunRef = useRef<DictationRun | null>(null); const rewriteCancelledRef = useRef(false); const shortcutActionRef = useRef<(state: "Pressed" | "Released") => void>(() => undefined); const commandShortcutActionRef = useRef<(state: "Pressed" | "Released") => void>(() => undefined);
   useEffect(() => { void getVersion().then(setAppVersion).catch(() => setAppVersion("unbekannt")); }, []);
   useEffect(() => localStorage.setItem("voicely-settings", JSON.stringify(settings)), [settings]);
   useEffect(() => { if (!navigator.permissions) { setMicrophonePermission("unsupported"); return; } void navigator.permissions.query({ name: "microphone" as PermissionName }).then((permission) => { setMicrophonePermission(permission.state); permission.onchange = () => setMicrophonePermission(permission.state); }).catch(() => setMicrophonePermission("unsupported")); }, []);
@@ -126,22 +127,32 @@ export default function App() {
     if (!recorder) { pendingStopRef.current = "dictation"; return; }
     stopRef.current = null; recordingKindRef.current = null; pendingStopRef.current = null;
     silenceStartedAtRef.current = null; autoStoppingRef.current = false;
+    // One run object owns the native requests of this dictation, so Escape can stop all of them.
+    const run = new DictationRun((command, requestId) => invoke(command, { requestId })); dictationRunRef.current = run;
     retainCorrection(textRef.current);
     // Keep the overlay on screen and switch it to the processing phase: the main window is
     // usually in the background, so the overlay is the only visible proof that local work runs.
     try { setBusy(true); emitDictationPhase("processing"); setStatus("Wird vollständig lokal transkribiert …"); const { wavBase64, sampleCount } = await recorder.finish();
+      if (run.cancelled) return;
       // WPM measures recorded microphone audio only (16 kHz mono), never transcription, rewriting, or paste latency.
       const durationSeconds = sampleCount / 16_000;
       if (sampleCount < 4_800) { setStatus("Die Aufnahme war zu kurz oder leer. Bitte sprich etwas länger."); setBusy(false); return; }
-      const transcription = await invoke<TranscriptionResponse>("transcribe_local", { request: { wavBase64, language: settings.language } });
+      const transcriptionId = run.begin("cancel_local_transcription");
+      let transcription: TranscriptionResponse;
+      try { transcription = await invoke<TranscriptionResponse>("transcribe_local", { request: { wavBase64, language: settings.language, requestId: transcriptionId } }); } finally { run.end(transcriptionId); }
+      if (run.cancelled) return;
       const output = transcription.text;
       const detectedLanguage = transcription.language || (settings.language === "auto" ? "de" : settings.language);
       // Start the learned-rule lookup now, so it runs in parallel with the optional correct action. A failure maps to no rules.
       const learnedPromise = activeMemory ? invoke<LearnedRule[]>("learned_correction_rules", { memory: activeMemory, text: output }).catch(() => [] as LearnedRule[]) : Promise.resolve([] as LearnedRule[]);
       let polished = polishTranscript(output, settings.tone, settings.processing, settings.dictionary, detectedLanguage);
-      if (/\b(?:nein|ich meine|korrektur)\b/iu.test(output)) { try { const corrected = await invoke<string>("rewrite_local", { text: output, action: "correct", targetLanguage: detectedLanguage, requestId: crypto.randomUUID(), memory: activeMemory }); void invoke("log_diagnostic", { message: `[correct] applied locally: raw_length=${output.length}, result_length=${corrected.length}` }); polished = polishTranscript(corrected, settings.tone, settings.processing, settings.dictionary, detectedLanguage); } catch (error) { void invoke("log_diagnostic", { message: `[correct] failed: ${String(error).slice(0, 500)}` }); } }
+      if (/\b(?:nein|ich meine|korrektur)\b/iu.test(output)) { const correctionId = run.begin("cancel_local_rewrite"); try { const corrected = await invoke<string>("rewrite_local", { text: output, action: "correct", targetLanguage: detectedLanguage, requestId: correctionId, memory: activeMemory }); void invoke("log_diagnostic", { message: `[correct] applied locally: raw_length=${output.length}, result_length=${corrected.length}` }); polished = polishTranscript(corrected, settings.tone, settings.processing, settings.dictionary, detectedLanguage); } catch (error) { void invoke("log_diagnostic", { message: `[correct] failed: ${String(error).slice(0, 500)}` }); } finally { run.end(correctionId); } }
       // Learned word replacements apply to every dictation. A failed lookup keeps the text unchanged and shows no error.
       polished = applyLearnedRules(polished, await learnedPromise);
+      // A cancel keeps the previous editor text and writes no history entry, no baseline and no paste.
+      if (!run.commit()) return;
+      // After the commit the text changes, so a later Escape has nothing left to cancel.
+      dictationRunRef.current = null;
       const entryId = crypto.randomUUID(); setCorrectionBaseline({ id: entryId, polished });
       setRaw(output); setText(polished); setHistory((current) => addHistoryEntry(current, { id: entryId, createdAt: new Date().toISOString(), text: polished, raw: output, language: detectedLanguage, durationSeconds }));
       // Hide the overlay before the paste step so it cannot take focus from the target app.
@@ -149,10 +160,17 @@ export default function App() {
       if (settings.autoPasteEnabled && systemStatus?.accessibilityGranted) {
         try { setStatus("Fertig — wird automatisch in die aktive App eingefügt …"); const target = await pasteIntoActiveApp(polished, false); setStatus(target ? `Automatisch in ${target} eingefügt` : "Automatisch in die aktive App eingefügt"); } catch (error) { setStatus(`Automatisches Einfügen fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`); }
       } else { setStatus("Fertig — nur auf diesem Gerät verarbeitet"); }
-    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); } finally { setBusy(false); void invoke("hide_dictation_overlay"); emitDictationPhase("listening"); }
+    } catch (error) { setStatus(run.cancelled ? "Diktat abgebrochen — der Text bleibt unverändert" : error instanceof Error ? error.message : String(error)); } finally { if (run.cancelled) setStatus("Diktat abgebrochen — der Text bleibt unverändert"); if (dictationRunRef.current === run) dictationRunRef.current = null; setBusy(false); void invoke("hide_dictation_overlay"); emitDictationPhase("listening"); }
   }, [settings, systemStatus, activeMemory]);
   const cancelRecording = useCallback(async () => { const recorder = stopRef.current; if (!recorder || recordingKindRef.current !== "dictation") return; silenceStartedAtRef.current = null; autoStoppingRef.current = false; stopRef.current = null; recordingKindRef.current = null; try { await recorder.discard(); setStatus("Aufnahme verworfen"); } finally { void invoke("hide_dictation_overlay"); } }, []);
-  cancelRef.current = () => { void cancelRecording(); };
+  // One cancel action for the Escape key of both windows and the overlay button.
+  cancelRef.current = () => {
+    const target = cancelTarget({ recording: stopRef.current !== null && recordingKindRef.current === "dictation", processing: dictationRunRef.current !== null, rewriting: rewriteRequestRef.current !== null });
+    if (target === "recording") void cancelRecording();
+    else if (target === "processing") { setStatus("Diktat wird abgebrochen …"); void dictationRunRef.current?.cancel(); }
+    else if (target === "rewrite") void cancelRewrite();
+  };
+  useEffect(() => { const onKeyDown = (event: KeyboardEvent) => { if (isCancelKey(event)) cancelRef.current(); }; window.addEventListener("keydown", onKeyDown); return () => window.removeEventListener("keydown", onKeyDown); }, []);
   useEffect(() => { return disposeWhenUnmounted(listen("dictation-cancel", () => cancelRef.current())); }, []);
 
   const stopCommand = useCallback(async () => {
@@ -251,8 +269,8 @@ export default function App() {
   }
   async function cancelWhisperModelDownload(modelId: string) { await invoke("cancel_text_model_download", { modelId }); setWhisperMessage("Download wird abgebrochen — der bisherige Fortschritt bleibt erhalten."); }
   async function deleteWhisperModel(model: TextModel) { if (!confirm(`${model.name} lokal löschen?`)) return; try { setWhisperModels(await invoke<TextModel[]>("delete_whisper_model", { modelId: model.id })); setWhisperMessage(`${model.name} wurde lokal gelöscht.`); } catch (error) { setWhisperMessage(String(error)); } }
-  async function rewrite(action: "shorten" | "professional" | "email" | "bullets" | "translate") { if (!text) return; const source = text; retainCorrection(source); setCorrectionBaseline(null); const requestId = crypto.randomUUID(); rewriteRequestRef.current = requestId; generatedWordsRef.current = 0; setText(""); setBusy(true); setRewriting(true); setStatus("Lade lokales Modell …"); try { const rewritten = await invoke<string>("rewrite_local", { text: source, action, targetLanguage: action === "translate" ? settings.translationLanguage : undefined, requestId, memory: activeMemory }); setText(rewritten); setStatus("Text lokal umformuliert"); } catch (error) { setText(source); setStatus(error instanceof Error ? error.message : String(error)); } finally { rewriteRequestRef.current = null; setRewriting(false); setBusy(false); } }
-  async function cancelRewrite() { const requestId = rewriteRequestRef.current; if (!requestId) return; try { await invoke("cancel_local_rewrite", { requestId }); setStatus("Lokale Umformulierung wird abgebrochen …"); } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); } }
+  async function rewrite(action: "shorten" | "professional" | "email" | "bullets" | "translate") { if (!text) return; const source = text; retainCorrection(source); setCorrectionBaseline(null); const requestId = crypto.randomUUID(); rewriteRequestRef.current = requestId; rewriteCancelledRef.current = false; generatedWordsRef.current = 0; setText(""); setBusy(true); setRewriting(true); setStatus("Lade lokales Modell …"); try { const rewritten = await invoke<string>("rewrite_local", { text: source, action, targetLanguage: action === "translate" ? settings.translationLanguage : undefined, requestId, memory: activeMemory }); const outcome = rewriteOutcome({ cancelled: rewriteCancelledRef.current, source, rewritten }); setText(outcome.text); setStatus(outcome.status); } catch (error) { const outcome = rewriteOutcome({ cancelled: rewriteCancelledRef.current, source, error: error instanceof Error ? error.message : String(error) }); setText(outcome.text); setStatus(outcome.status); } finally { rewriteRequestRef.current = null; setRewriting(false); setBusy(false); } }
+  async function cancelRewrite() { const requestId = rewriteRequestRef.current; if (!requestId) return; rewriteCancelledRef.current = true; try { await invoke("cancel_local_rewrite", { requestId }); setStatus("Lokale Umformulierung wird abgebrochen …"); } catch (error) { rewriteCancelledRef.current = false; setStatus(error instanceof Error ? error.message : String(error)); } }
   async function refreshSystemStatus() { try { setSystemStatus(await invoke<SystemStatus>("get_system_status")); } catch { setSystemStatus(null); } }
   function formatBytes(bytes: number) { return `${(bytes / 1_000_000_000).toFixed(2)} GB`; }
   function toggleCorrectionMemory(enabled: boolean) { if (enabled && !(memoryUrlCheck?.url === settings.correctionMemoryUrl && memoryUrlCheck.normalized)) { setMemoryMessage("Bitte zuerst eine lokale Hindsight-Adresse eintragen, zum Beispiel http://127.0.0.1:8888."); return; } update("correctionMemoryEnabled", enabled); setMemoryMessage(enabled ? "Korrekturen werden ab jetzt lokal gelernt. Ist der Server nicht erreichbar, arbeitet Voicely ohne Gedächtnis weiter." : "Es werden keine Korrekturen mehr gespeichert oder abgefragt."); }
