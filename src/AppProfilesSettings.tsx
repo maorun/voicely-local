@@ -1,0 +1,32 @@
+import { useState } from "react";
+import { normalizeAppName, PROFILE_LANGUAGES, removeProfile, saveProfile, type AppProfile, type ProfileSettings } from "./appProfiles";
+import type { ProcessingLevel, Tone } from "./text";
+
+const TONE_LABELS: Record<Tone, string> = { neutral: "Neutral", professional: "Professionell", casual: "Locker" };
+const LEVEL_LABELS: Record<ProcessingLevel, string> = { light: "Behutsam", standard: "Standard", strong: "Konsequent" };
+const LANGUAGE_LABELS: Record<string, string> = { auto: "Automatisch erkennen", de: "Deutsch", en: "Englisch", es: "Spanisch", fr: "Französisch" };
+
+type Props = { profiles: AppProfile[]; defaults: ProfileSettings; onChange: (profiles: AppProfile[]) => void };
+
+/** Local list of per-app profiles. The app name must equal the macOS process name, for example "Mail" or "Slack". */
+export default function AppProfilesSettings({ profiles, defaults, onChange }: Props) {
+  const [draft, setDraft] = useState<AppProfile>({ app: "", tone: "professional", processing: defaults.processing, language: defaults.language });
+  const [message, setMessage] = useState("");
+  function add() {
+    const result = saveProfile(profiles, draft);
+    if (result.error) { setMessage(result.error); return; }
+    onChange(result.profiles); setMessage(""); setDraft({ ...draft, app: "" });
+  }
+  return <details className="app-profiles"><summary>Profile pro Anwendung <span>⌄</span></summary>
+    <p>Ton, Bearbeitungsstärke und Sprache gelten nur, wenn die genannte App beim Start des Diktats im Vordergrund ist. Alle anderen Apps nutzen die Standardeinstellungen. Die Profile bleiben auf diesem Gerät.</p>
+    {profiles.length > 0 && <ul className="app-profile-list">{profiles.map((profile) => <li key={normalizeAppName(profile.app)}><strong>{profile.app}</strong><span>{TONE_LABELS[profile.tone]} · {LEVEL_LABELS[profile.processing]} · {LANGUAGE_LABELS[profile.language] ?? profile.language}</span><button type="button" onClick={() => onChange(removeProfile(profiles, profile.app))} aria-label={`Profil ${profile.app} löschen`}>Löschen</button></li>)}</ul>}
+    <div className="app-profile-form">
+      <label>App-Name<input value={draft.app} maxLength={100} onChange={(event) => setDraft({ ...draft, app: event.target.value })} placeholder="Mail" onKeyDown={(event) => { if (event.key === "Enter") add(); }}/></label>
+      <label>Ton<select value={draft.tone} onChange={(event) => setDraft({ ...draft, tone: event.target.value as Tone })}>{(Object.keys(TONE_LABELS) as Tone[]).map((tone) => <option key={tone} value={tone}>{TONE_LABELS[tone]}</option>)}</select></label>
+      <label>Bearbeitungsstärke<select value={draft.processing} onChange={(event) => setDraft({ ...draft, processing: event.target.value as ProcessingLevel })}>{(Object.keys(LEVEL_LABELS) as ProcessingLevel[]).map((level) => <option key={level} value={level}>{LEVEL_LABELS[level]}</option>)}</select></label>
+      <label>Sprache<select value={draft.language} onChange={(event) => setDraft({ ...draft, language: event.target.value })}>{PROFILE_LANGUAGES.map((language) => <option key={language} value={language}>{LANGUAGE_LABELS[language]}</option>)}</select></label>
+      <button type="button" onClick={add}>Profil speichern</button>
+    </div>
+    {message && <p className="model-message" role="status" aria-live="polite">{message}</p>}
+  </details>;
+}

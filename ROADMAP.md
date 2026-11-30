@@ -62,15 +62,6 @@ No open entry.
 - **Goal:** Add a setting for the maximum entry count and for a maximum age in days. Delete each entry that fails one of the two limits on load and on write.
 - **Acceptance test:** A unit test with an age limit of 1 day removes an entry with a `createdAt` value of 2 days ago. A count limit of 10 keeps 10 entries.
 
-### Select the tone and the processing level per application
-
-- **Rank:** Feature model. Total 26/40 (dictation 8, privacy 7, harmony 6, safety 5). Effort M. Estimate.
-- **Area:** feature, settings, paste.
-- **Code:** `src/App.tsx`, `src-tauri/src/lib.rs` (`frontmost_application_name`).
-- **Problem:** One tone and one processing level apply to each target app. A chat message and a work mail need different settings, and the user changes them by hand.
-- **Goal:** Add a local profile list. Each profile holds an app name, a tone, a processing level and a language. Read the frontmost app at the dictation start, and apply the matching profile.
-- **Acceptance test:** A profile for "Mail" with the tone `professional` applies when Mail is frontmost. An app without a profile uses the default settings.
-
 ## Priority 3
 
 ### Add user-defined rewrite actions
