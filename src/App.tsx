@@ -1,11 +1,12 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { clear as clearClipboard, readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 import { isRegistered, register, unregister } from "@tauri-apps/plugin-global-shortcut";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { recordWav, type AudioProcessing, type Recording } from "./audio";
+import { createClipboardPaster } from "./clipboard";
 import { polishTranscript, type ProcessingLevel } from "./text";
 import Onboarding from "./Onboarding";
 import VoiceCommandsSettings from "./VoiceCommandsSettings";
@@ -35,6 +36,8 @@ type DownloadProgress = { modelId: string; downloadedBytes: number; totalBytes?:
 type SystemStatus = { whisperReady: boolean; whisperWorkerReady: boolean; llmWorkerReady: boolean; activeModelReady: boolean; accessibilityGranted: boolean };
 type NativeShortcutEvent = { shortcut: string; state: ShortcutState };
 const defaults: Settings = { language: "de", tone: "neutral", processing: "standard", dictionary: "", shortcut: "CommandOrControl+Shift+Space", recordingMode: "toggle", commandShortcut: "CommandOrControl+Alt+Shift+Space", commandMode: "pushToTalk", customAppCommands: [], silenceSeconds: 12, microphoneId: "default", audioProcessing: { noiseSuppression: true, echoCancellation: true, autoGainControl: true }, translationLanguage: "de", wifiOnlyDownloads: true, autoPasteEnabled: true, correctionMemoryEnabled: false, correctionMemoryUrl: DEFAULT_MEMORY_URL };
+
+const pasteWithClipboardRestore = createClipboardPaster({ readText, writeText, clear: clearClipboard });
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => {
@@ -218,7 +221,7 @@ export default function App() {
   async function requestMicrophonePermission() { try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); stream.getTracks().forEach((track) => track.stop()); setMicrophonePermission("granted"); const devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "audioinput"); setMicrophones(devices); setStatus("Mikrofonzugriff erteilt"); } catch { setMicrophonePermission("denied"); setStatus("Mikrofonzugriff wurde nicht erteilt. Prüfe die macOS-Systemeinstellungen."); } }
   async function requestAccessibilityPermission() { setStatus("Bedienungshilfen-Freigabe wird angefordert …"); const granted = await invoke<boolean>("request_accessibility_permission"); setStatus(granted ? "Bedienungshilfen-Zugriff erteilt — Auto-Paste ist jetzt verfügbar." : "Bitte erlaube Voicely unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen und versuche es erneut."); await refreshSystemStatus(); return granted; }
   async function copy() { if (!text) return; retainCorrection(text); await writeText(text); setStatus("Text in die Zwischenablage kopiert — jetzt in jeder App einfügen."); }
-  async function pasteIntoActiveApp(value: string, restoreWindow = true) { const target = await invoke<string | null>("frontmost_application_name").catch(() => null); await writeText(value); await invoke("paste_into_active_app", { restoreWindow }); return target; }
+  async function pasteIntoActiveApp(value: string, restoreWindow = true) { const target = await invoke<string | null>("frontmost_application_name").catch(() => null); await pasteWithClipboardRestore(value, () => invoke("paste_into_active_app", { restoreWindow })); return target; }
   async function autoPaste() { if (!text) return; retainCorrection(text); try { setStatus("Wird in die zuvor aktive App eingefügt …"); await pasteIntoActiveApp(text); } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); } }
   async function manageModel(model: TextModel) {
     setModelAction(model.id); setModelMessage(model.installed ? `Prüfsumme von ${model.name} wird überprüft …` : "");
