@@ -14,7 +14,7 @@ A privacy-first, local desktop voice-writing assistant for macOS. Speak naturall
 - **Menu-bar item:** a macOS tray icon shows idle, recording and processing/rewriting, and its menu starts or stops a dictation and opens the main window. The icon state carries no text.
 - **Configurable audio:** input device, noise suppression, echo cancellation, gain control, and a long silence timeout. An optional pre-roll buffer (off by default) keeps the last second of microphone audio in memory only while the app is idle, so the first word survives the start delay. It keeps the macOS microphone indicator on, and the buffer is discarded when a recording stops.
 - **Cancel with Escape:** Escape discards a recording, stops a running transcription and stops a rewrite. The editor text stays unchanged and no history entry is written. Escape works while the Voicely window or the dictation overlay has the focus; the overlay button works at any time.
-- **Local history and stats:** text-only history, word counts, and dictation WPM. Audio is never stored.
+- **Local history and stats:** text-only history, word counts, and dictation WPM. Audio is never stored. Settings limit the history by entry count (default 100) and by age in days (default off); Voicely deletes each entry over a limit on load and on write.
 - **Safe model management:** optional text models are explicitly downloaded, resumable, cancellable, and SHA-256 validated.
 
 ## Privacy

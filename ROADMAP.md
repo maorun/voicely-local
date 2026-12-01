@@ -53,15 +53,6 @@ No open entry.
 - **Goal:** Group the cleanup rules by language, and select the group from the `language` setting. Add the English punctuation words, filler words and enumeration words.
 - **Acceptance test:** `polishTranscript("add a comma here comma then stop", …, "en")` writes a comma. The German rules stay unchanged for `language: "de"`.
 
-### Make the history retention configurable
-
-- **Rank:** Feature model. Total 27/40 (dictation 6, privacy 9, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** feature, history, privacy.
-- **Code:** `src/history.ts`, `src/App.tsx`.
-- **Problem:** `MAX_ENTRIES` is a fixed value of 100, and no entry expires with time. A user cannot lower the retention of local dictation text.
-- **Goal:** Add a setting for the maximum entry count and for a maximum age in days. Delete each entry that fails one of the two limits on load and on write.
-- **Acceptance test:** A unit test with an age limit of 1 day removes an entry with a `createdAt` value of 2 days ago. A count limit of 10 keeps 10 entries.
-
 ## Priority 3
 
 ### Add user-defined rewrite actions

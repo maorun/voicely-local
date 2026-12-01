@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addHistoryEntry, applyRetention, loadHistory, normalizeRetention, removeHistoryEntry, saveHistory, type DictationEntry } from "./history";
+
+const NOW = Date.parse("2026-11-30T12:00:00.000Z");
+const DAY = 24 * 60 * 60 * 1000;
+const entry = (id: string, ageDays: number): DictationEntry => ({ id, createdAt: new Date(NOW - ageDays * DAY).toISOString(), text: id, raw: id, language: "de" });
+
+function stubStorage(initial?: DictationEntry[]) {
+  const store = new Map<string, string>();
+  if (initial) store.set("voicely-dictation-history", JSON.stringify(initial));
+  vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); } });
+  return store;
+}
+
+describe("history retention", () => {
+  beforeEach(() => { stubStorage(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("removes an entry that is 2 days old with an age limit of 1 day", () => {
+    const kept = applyRetention([entry("new", 0), entry("old", 2)], { maxEntries: 100, maxAgeDays: 1 }, NOW);
+    expect(kept.map((item) => item.id)).toEqual(["new"]);
+  });
+
+  it("keeps 10 entries with a count limit of 10", () => {
+    const entries = Array.from({ length: 25 }, (_, index) => entry(`e${index}`, 0));
+    const kept = applyRetention(entries, { maxEntries: 10, maxAgeDays: 0 }, NOW);
+    expect(kept.map((item) => item.id)).toEqual(Array.from({ length: 10 }, (_, index) => `e${index}`));
+  });
+
+  it("keeps entries of any age when the age limit is 0", () => {
+    expect(applyRetention([entry("ancient", 4000)], { maxEntries: 100, maxAgeDays: 0 }, NOW)).toHaveLength(1);
+  });
+
+  it("keeps an entry at exactly the age limit and removes one just past it", () => {
+    const kept = applyRetention([entry("edge", 1), { ...entry("past", 1), createdAt: new Date(NOW - DAY - 1).toISOString() }], { maxEntries: 100, maxAgeDays: 1 }, NOW);
+    expect(kept.map((item) => item.id)).toEqual(["edge"]);
+  });
+
+  it("keeps only the newest entry with a count limit of 1", () => {
+    expect(applyRetention([entry("a", 0), entry("b", 0)], { maxEntries: 1, maxAgeDays: 0 }, NOW).map((item) => item.id)).toEqual(["a"]);
+  });
+
+  it("removes an entry with an invalid date only when an age limit is set", () => {
+    const broken = { ...entry("broken", 0), createdAt: "not-a-date" };
+    expect(applyRetention([broken], { maxEntries: 100, maxAgeDays: 1 }, NOW)).toHaveLength(0);
+    expect(applyRetention([broken], { maxEntries: 100, maxAgeDays: 0 }, NOW)).toHaveLength(1);
+  });
+
+  it("drops stored entries whose text or createdAt is not a string", () => {
+    stubStorage([entry("ok", 0), { ...entry("num", 0), createdAt: 5 as unknown as string }, { ...entry("txt", 0), text: 7 as unknown as string }]);
+    expect(loadHistory({ maxEntries: 100, maxAgeDays: 0 }, NOW).map((item) => item.id)).toEqual(["ok"]);
+  });
+
+  it("drops stored entries without a usable id", () => {
+    stubStorage([entry("ok", 0), { ...entry("x", 0), id: "" }, { ...entry("y", 0), id: 3 as unknown as string }]);
+    expect(loadHistory({ maxEntries: 100, maxAgeDays: 0 }, NOW).map((item) => item.id)).toEqual(["ok"]);
+  });
+
+  it("leaves the storage untouched on load when nothing is removed", () => {
+    const store = stubStorage([entry("a", 0), entry("b", 1)]);
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem, removeItem: () => {} });
+    expect(loadHistory({ maxEntries: 10, maxAgeDays: 5 }, NOW)).toHaveLength(2);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("rewrites the storage on load when an invalid entry is dropped", () => {
+    const store = stubStorage([entry("ok", 0), { ...entry("x", 0), id: "" }]);
+    expect(loadHistory({ maxEntries: 10, maxAgeDays: 0 }, NOW)).toHaveLength(1);
+    expect(JSON.parse(store.get("voicely-dictation-history")!)).toHaveLength(1);
+  });
+
+  it("applies the count limit on load and writes the result", () => {
+    const store = stubStorage(Array.from({ length: 25 }, (_, index) => entry(`e${index}`, 0)));
+    expect(loadHistory({ maxEntries: 10, maxAgeDays: 0 }, NOW)).toHaveLength(10);
+    expect(JSON.parse(store.get("voicely-dictation-history")!)).toHaveLength(10);
+  });
+
+  it("deletes expired entries from storage on load", () => {
+    const store = stubStorage([entry("new", 0), entry("old", 2)]);
+    expect(loadHistory({ maxEntries: 100, maxAgeDays: 1 }, NOW).map((item) => item.id)).toEqual(["new"]);
+    expect(JSON.parse(store.get("voicely-dictation-history")!).map((item: DictationEntry) => item.id)).toEqual(["new"]);
+  });
+
+  it("applies both limits when an entry is added", () => {
+    const retention = { maxEntries: 2, maxAgeDays: 1 };
+    let list = [entry("b", 0.5), entry("stale", 3)];
+    list = addHistoryEntry(list, entry("a", 0), retention, NOW);
+    expect(list.map((item) => item.id)).toEqual(["a", "b"]);
+    list = addHistoryEntry(list, entry("c", 0), retention, NOW);
+    expect(list.map((item) => item.id)).toEqual(["c", "a"]);
+  });
+
+  it("removes only the chosen entry", () => {
+    expect(removeHistoryEntry([entry("a", 0), entry("b", 5), entry("c", 0)], "c").map((item) => item.id)).toEqual(["a", "b"]);
+  });
+
+  it("saves the list and survives a storage write failure", () => {
+    const store = stubStorage();
+    saveHistory([entry("a", 0)]);
+    expect(JSON.parse(store.get("voicely-dictation-history")!)).toHaveLength(1);
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => { throw new Error("quota"); }, removeItem: () => {} });
+    expect(() => saveHistory([entry("a", 0)])).not.toThrow();
+  });
+
+  it("falls back to safe values for invalid limits", () => {
+    expect(normalizeRetention({ maxEntries: 0, maxAgeDays: -3 })).toEqual({ maxEntries: 100, maxAgeDays: 0 });
+    expect(normalizeRetention({ maxEntries: Number.NaN, maxAgeDays: Number.NaN })).toEqual({ maxEntries: 100, maxAgeDays: 0 });
+    expect(normalizeRetention({ maxEntries: 99999, maxAgeDays: 7 })).toEqual({ maxEntries: 1000, maxAgeDays: 7 });
+    expect(normalizeRetention(undefined)).toEqual({ maxEntries: 100, maxAgeDays: 0 });
+    expect(normalizeRetention({ maxEntries: 1.9, maxAgeDays: 0.5 })).toEqual({ maxEntries: 1, maxAgeDays: 0 });
+  });
+});
