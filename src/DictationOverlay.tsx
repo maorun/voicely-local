@@ -1,6 +1,6 @@
 import { emit, listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
-import { DICTATION_PHASE_EVENT, isDictationPhase, overlayView, type DictationPhase, type DictationPhaseEvent } from "./dictationPhase";
+import { useEffect, useRef, useState } from "react";
+import { DICTATION_PHASE_EVENT, formatElapsed, isDictationPhase, overlayView, type DictationPhase, type DictationPhaseEvent } from "./dictationPhase";
 import { isCancelKey } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
 
@@ -9,10 +9,13 @@ const thresholds = [0.05, 0.12, 0.2, 0.3, 0.42, 0.55, 0.7, 0.84];
 
 export default function DictationOverlay() {
   const [level, setLevel] = useState(0);
-  const [phase, setPhase] = useState<DictationPhase>("listening");
+  const [phase, setPhase] = useState<DictationPhase>("idle");
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const startedAtRef = useRef(Date.now());
+  const phaseRef = useRef<DictationPhase>("idle");
   useEffect(() => {
     document.body.classList.add("overlay-body");
-    const unlisten = disposeWhenUnmounted(listen<LevelEvent>("dictation-level", (event) => setLevel(Math.max(0, Math.min(1, event.payload.level)))));
+    const unlisten = disposeWhenUnmounted(listen<LevelEvent>("dictation-level", (event) => { if (phaseRef.current === "listening") setLevel(Math.max(0, Math.min(1, event.payload.level))); }));
     return () => { document.body.classList.remove("overlay-body"); unlisten(); };
   }, []);
   useEffect(() => {
@@ -21,8 +24,9 @@ export default function DictationOverlay() {
     return disposeWhenUnmounted(listen<DictationPhaseEvent>(DICTATION_PHASE_EVENT, (event) => {
       const next = event.payload?.phase;
       if (!isDictationPhase(next)) return;
-      if (next === "processing") setLevel(0);
-      setPhase(next);
+      if (next !== "listening") setLevel(0);
+      if (next === "listening") { startedAtRef.current = Date.now(); setElapsedMs(0); }
+      phaseRef.current = next; setPhase(next);
     }));
   }, []);
 
@@ -32,6 +36,12 @@ export default function DictationOverlay() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  useEffect(() => {
+    // Tick only while listening; the timer restarts with every new listening phase.
+    if (phase !== "listening") return;
+    const timer = window.setInterval(() => setElapsedMs(Date.now() - startedAtRef.current), 250);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
   const view = overlayView(phase);
   return <div className="dictation-overlay" aria-live="polite" data-phase={phase}>
@@ -41,6 +51,7 @@ export default function DictationOverlay() {
     </div>}
     {view.showSpinner && <span className="overlay-spinner" role="progressbar" aria-label="Aufnahme wird lokal verarbeitet" />}
     <div><p>{view.label}</p><strong>{view.headline}</strong></div>
+    {phase === "listening" && <span className="overlay-elapsed" role="timer" aria-label={`Aufnahmedauer ${formatElapsed(elapsedMs)}`}>{formatElapsed(elapsedMs)}</span>}
     <div className="overlay-actions">
       <span className="overlay-stop">{view.hint.split("\n").map((line, index) => <span key={line}>{index > 0 && <br/>}{line}</span>)}</span>
       {view.showCancel && <button className="cancel-dictation" onClick={() => void emit("dictation-cancel")}>Abbrechen · Esc</button>}

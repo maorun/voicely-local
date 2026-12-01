@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDictationPhase, overlayView } from "./dictationPhase";
+import { formatElapsed, isDictationPhase, overlayView } from "./dictationPhase";
 
 describe("dictation phase", () => {
   it("shows the level meter and the cancel action while recording", () => {
@@ -21,7 +21,21 @@ describe("dictation phase", () => {
   it("accepts only known phases from the event payload", () => {
     expect(isDictationPhase("processing")).toBe(true);
     expect(isDictationPhase("listening")).toBe(true);
+    expect(isDictationPhase("idle")).toBe(true);
     expect(isDictationPhase("paused")).toBe(false);
     expect(isDictationPhase(undefined)).toBe(false);
+  });
+
+  it("formats the elapsed recording time as minutes and seconds", () => {
+    expect(formatElapsed(0)).toBe("0:00");
+    expect(formatElapsed(999)).toBe("0:00");
+    expect(formatElapsed(7_400)).toBe("0:07");
+    expect(formatElapsed(65_000)).toBe("1:05");
+    expect(formatElapsed(-5)).toBe("0:00");
+    expect(formatElapsed(Number.NaN)).toBe("0:00");
+  });
+
+  it("keeps the listening layout while idle", () => {
+    expect(overlayView("idle")).toEqual(overlayView("listening"));
   });
 });
