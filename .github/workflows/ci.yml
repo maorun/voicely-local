@@ -8,11 +8,24 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. A running master run is
+# never cancelled, because master runs save the shared caches. A newer master
+# push replaces a master run that still waits, so the latest commit saves.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Fast macOS checks
     runs-on: macos-latest
-    timeout-minutes: 15
+    # A build without a Cargo cache took up to 14 minutes. Changed Cargo
+    # settings invalidate the cache, so keep headroom for a cold build.
+    timeout-minutes: 30
+    env:
+      # CI only checks that the code compiles and links. Debug info makes the
+      # worker link step slow and the Cargo cache large.
+      CARGO_PROFILE_DEV_DEBUG: 0
 
     steps:
       - name: Check out source
@@ -33,6 +46,9 @@ jobs:
         uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: src-tauri
+          # Only master saves the Cargo cache. Pull requests restore it.
+          # Per-PR copies fill the 10 GB repository limit and evict master.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install frontend dependencies
         run: npm ci
