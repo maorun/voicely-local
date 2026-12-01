@@ -1,5 +1,5 @@
 use std::{collections::HashSet, env, io::{self, BufRead, Write}, num::NonZeroU32, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}, thread};
-use llama_cpp_2::{context::params::LlamaContextParams, llama_backend::LlamaBackend, llama_batch::LlamaBatch, model::{params::LlamaModelParams, AddBos, LlamaModel}, sampling::LlamaSampler};
+use llama_cpp_2::{context::params::LlamaContextParams, llama_backend::LlamaBackend, llama_batch::LlamaBatch, model::{params::LlamaModelParams, LlamaModel}, sampling::LlamaSampler};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)] #[serde(tag = "type", rename_all = "snake_case")]
@@ -18,10 +18,20 @@ fn exit_without_destructors() -> ! { unsafe { _exit(0) } }
 
 fn emit(response: Response) { let mut stdout = io::stdout().lock(); let _ = writeln!(stdout, "{}", serde_json::to_string(&response).unwrap()); let _ = stdout.flush(); }
 
+/// Decode one token piece with the streaming UTF-8 decoder. The decoder keeps an
+/// incomplete multi-byte sequence until the next token completes it.
+fn decode_piece(decoder: &mut encoding_rs::Decoder, bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(decoder.max_utf8_buffer_length(bytes.len()).unwrap_or(bytes.len() + 4));
+    let _ = decoder.decode_to_string(bytes, &mut output, false);
+    output
+}
+
 fn run_generate(model: &LlamaModel, backend: &LlamaBackend, id: &str, prompt: &str, max_tokens: i32, cancellations: &Arc<Cancellations>, active_flag: &Arc<AtomicBool>) {
     let context_params = LlamaContextParams::default().with_n_ctx(Some(NonZeroU32::new(4096).unwrap())).with_n_threads(8).with_n_threads_batch(8);
     let mut context = match model.new_context(backend, context_params) { Ok(context) => context, Err(error) => { emit(Response::Error { id, message: error.to_string() }); return; } };
-    let tokens = match model.str_to_token(prompt, AddBos::Always) { Ok(tokens) => tokens, Err(error) => { emit(Response::Error { id, message: error.to_string() }); return; } };
+    let vocab = model.vocab();
+    // Add BOS and parse special tokens, as the removed `str_to_token(prompt, AddBos::Always)` did.
+    let tokens = vocab.tokenize(prompt.as_bytes(), true, true);
     if tokens.len() >= 3500 { emit(Response::Error { id, message: "Der Text ist für die lokale Umformulierung zu lang. Bitte kürze ihn zuerst.".into() }); return; }
     let mut batch = LlamaBatch::new(4096, 1); let last = tokens.len().saturating_sub(1) as i32;
     for (position, token) in tokens.into_iter().enumerate() { if let Err(error) = batch.add(token, position as i32, &[0], position as i32 == last) { emit(Response::Error { id, message: error.to_string() }); return; } }
@@ -31,8 +41,8 @@ fn run_generate(model: &LlamaModel, backend: &LlamaBackend, id: &str, prompt: &s
     active_flag.store(true, Ordering::SeqCst);
     for position in 0..max_tokens.max(1) {
         if cancellations.cancelled.lock().unwrap().remove(id) { active_flag.store(false, Ordering::SeqCst); emit(Response::Cancelled { id }); return; }
-        let token = sampler.sample(&context, batch.n_tokens() - 1); sampler.accept(token); if model.is_eog_token(token) { break; }
-        let piece = match model.token_to_piece(token, &mut decoder, true, None) { Ok(piece) => piece, Err(error) => { active_flag.store(false, Ordering::SeqCst); emit(Response::Error { id, message: error.to_string() }); return; } };
+        let token = sampler.sample(&context, batch.n_tokens() - 1); sampler.accept(token); if vocab.is_eog(token) { break; }
+        let piece = decode_piece(&mut decoder, &vocab.token_to_piece(token, true, None));
         if !piece.is_empty() { produced = true; emit(Response::Token { id, token: &piece }); }
         batch.clear(); if let Err(error) = batch.add(token, last + position + 1, &[0], true) { active_flag.store(false, Ordering::SeqCst); emit(Response::Error { id, message: error.to_string() }); return; }
         if let Err(error) = context.decode(&mut batch) { active_flag.store(false, Ordering::SeqCst); emit(Response::Error { id, message: error.to_string() }); return; }
