@@ -1,6 +1,6 @@
 export type AudioProcessing = { noiseSuppression: boolean; echoCancellation: boolean; autoGainControl: boolean };
 /** `sampleCount` includes the pre-roll. `recordedSampleCount` counts only the audio after the start. */
-export type RecordedAudio = { wavBase64: string; sampleCount: number; recordedSampleCount: number };
+export type RecordedAudio = { wavBase64: string; sampleCount: number; recordedSampleCount: number; speechDetected: boolean };
 export type Recording = { finish: () => Promise<RecordedAudio>; discard: () => Promise<void> };
 /** An open microphone stream. It keeps a rolling pre-roll buffer until `begin` starts a recording. */
 export type Capture = { begin: (onState: (active: boolean) => void, onLevel?: (level: number) => void) => Recording; isLive: () => boolean; close: () => Promise<void> };
@@ -41,10 +41,27 @@ function concatenate(parts: Float32Array[]) {
   return samples;
 }
 
+/** Window length for the speech check: 100 ms at 16 kHz. */
+const SPEECH_WINDOW_SAMPLES = SAMPLE_RATE / 10;
+/** A window counts as sound when its RMS exceeds this value. Room noise after noise suppression stays below it. */
+const SPEECH_WINDOW_RMS = 0.012;
+/** Whisper invents a sentence for silence, so at least this many loud windows (200 ms) must exist before transcription. */
+const SPEECH_MIN_WINDOWS = 2;
+
+/** Return true when the samples contain enough sound to be speech. Silence and flat room noise return false. */
+export function containsSpeech(samples: Float32Array): boolean {
+  let loud = 0;
+  for (let start = 0; start + SPEECH_WINDOW_SAMPLES <= samples.length; start += SPEECH_WINDOW_SAMPLES) {
+    let energy = 0; for (let index = start; index < start + SPEECH_WINDOW_SAMPLES; index++) energy += samples[index] * samples[index];
+    if (Math.sqrt(energy / SPEECH_WINDOW_SAMPLES) > SPEECH_WINDOW_RMS && ++loud >= SPEECH_MIN_WINDOWS) return true;
+  }
+  return false;
+}
+
 /** Prepend the pre-roll samples to the recorded frames and encode one WAV. */
 export function buildRecording(preRoll: Float32Array, frames: Float32Array[]): RecordedAudio {
   const recorded = concatenate(frames); const samples = concatenate([preRoll, recorded]);
-  return { wavBase64: wavToBase64(samples, SAMPLE_RATE), sampleCount: samples.length, recordedSampleCount: recorded.length };
+  return { wavBase64: wavToBase64(samples, SAMPLE_RATE), sampleCount: samples.length, recordedSampleCount: recorded.length, speechDetected: containsSpeech(recorded) };
 }
 
 export async function openCapture(deviceId = "default", processing: AudioProcessing = { noiseSuppression: true, echoCancellation: true, autoGainControl: true }, preRollSamples = 0): Promise<Capture> {
