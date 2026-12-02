@@ -69,6 +69,13 @@ describe("polishTranscript", () => {
     expect(polishTranscript("dear sir or madam", "casual", "light", "", "en")).toBe("Hi.");
   });
 
+  it("writes a comma for the English spoken word and selects the group by language code", () => {
+    expect(polishTranscript("add a comma here comma then stop", "neutral", "light", "", "en")).toBe("Add a, here, then stop.");
+    expect(polishTranscript("one comma two", "neutral", "light", "", "en-US")).toBe("One, two.");
+    expect(polishTranscript("eins komma zwei", "neutral", "light", "", "de")).toBe("Eins, zwei.");
+    expect(polishTranscript("eins komma zwei", "neutral", "light", "", "auto")).toBe("Eins, zwei.");
+  });
+
   it("preserves German rules for language de when English words occur", () => {
     expect(polishTranscript("add a comma here comma then stop", "neutral", "light", "", "de")).toBe("Add a comma here comma then stop.");
   });

@@ -45,15 +45,6 @@ No open entry.
 - **Goal:** Add a question rule to each language group. A sentence that starts with a question word gets a `?` instead of the period. Use a fixed word list for each language. Keep a sentence that already has an end mark. Make the rule active at the standard and strong level only.
 - **Acceptance test:** `polishTranscript("wie spät ist es", …, "de")` ends with `?`. `polishTranscript("what time is it", …, "en")` ends with `?`. A sentence with a `?` from Whisper stays unchanged. With the level `light`, the sentence keeps the period.
 
-### Add English spoken punctuation and select the rules by language
-
-- **Rank:** Feature model. Total 28/40 (dictation 8, privacy 8, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** feature, text-cleanup, i18n.
-- **Code:** `src/text.ts`, `src/text.test.ts`, `src/App.tsx`.
-- **Problem:** `spokenPunctuation`, `formatEnumerations` and `applyTone` hold German words only. An English dictation keeps the words "comma" and "full stop" as text.
-- **Goal:** Group the cleanup rules by language, and select the group from the `language` setting. Add the English punctuation words, filler words and enumeration words.
-- **Acceptance test:** `polishTranscript("add a comma here comma then stop", …, "en")` writes a comma. The German rules stay unchanged for `language: "de"`.
-
 ## Priority 3
 
 ### Add user-defined rewrite actions

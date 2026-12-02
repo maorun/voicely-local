@@ -1,10 +1,23 @@
 export type Tone = "neutral" | "professional" | "casual";
 export type ProcessingLevel = "light" | "standard" | "strong";
 
-const germanFillerWords = ["äh", "ähm", "eh", "hm", "mhm", "äh also", "also äh", "sozusagen", "quasi", "im prinzip", "eigentlich", "halt"];
-const englishFillerWords = ["um", "uh", "you know", "like", "basically", "actually", "sort of", "kind of", "i mean"];
+type Rewrite = Array<[RegExp, string]>;
 
-const germanSpokenPunctuation: Array<[RegExp, string]> = [
+/** All deterministic cleanup rules of one language. Add a new language by adding one group to `ruleGroups`. */
+type LanguageRules = {
+  punctuation: Rewrite;
+  /** Removed at the standard and strong level. */
+  fillers: string[];
+  /** Removed at the strong level only, because they often carry meaning. */
+  strongOnlyFillers: string[];
+  falseStart: RegExp;
+  enumeration: RegExp;
+  tone: { professional: Rewrite; casual: Rewrite };
+  /** Rewrites a spoken time correction such as "um 3 Uhr, ich meine 4 Uhr". */
+  timeCorrections: boolean;
+};
+
+const germanPunctuation: Array<[RegExp, string]> = [
   [/\s+komma(?![\p{L}\p{N}])[ \t]*/giu, ", "], [/\s+punkt(?![\p{L}\p{N}])[ \t]*/giu, ". "], [/\s+doppelpunkt(?![\p{L}\p{N}])[ \t]*/giu, ": "],
   [/\s+semikolon(?![\p{L}\p{N}])[ \t]*/giu, "; "], [/\s+strichpunkt(?![\p{L}\p{N}])[ \t]*/giu, "; "],
   [/\s+ausrufezeichen(?![\p{L}\p{N}])[ \t]*/giu, "! "], [/\s+fragezeichen(?![\p{L}\p{N}])[ \t]*/giu, "? "],
@@ -13,7 +26,7 @@ const germanSpokenPunctuation: Array<[RegExp, string]> = [
   [/\s+neue zeile(?![\p{L}\p{N}])\s*/giu, "\n"],
 ];
 
-const englishSpokenPunctuation: Array<[RegExp, string]> = [
+const englishPunctuation: Array<[RegExp, string]> = [
   [/\s+comma(?![\p{L}\p{N}])[ \t]*/giu, ", "], [/\s+(?:period|full stop)(?![\p{L}\p{N}])[ \t]*/giu, ". "], [/\s+colon(?![\p{L}\p{N}])[ \t]*/giu, ": "],
   [/\s+semicolon(?![\p{L}\p{N}])[ \t]*/giu, "; "],
   [/\s+(?:exclamation mark|exclamation point)(?![\p{L}\p{N}])[ \t]*/giu, "! "], [/\s+question mark(?![\p{L}\p{N}])[ \t]*/giu, "? "],
@@ -22,21 +35,53 @@ const englishSpokenPunctuation: Array<[RegExp, string]> = [
   [/\s+new line(?![\p{L}\p{N}])\s*/giu, "\n"],
 ];
 
+const germanRules: LanguageRules = {
+  punctuation: germanPunctuation,
+  fillers: ["äh", "ähm", "eh", "hm", "mhm", "äh also", "also äh", "sozusagen", "quasi", "im prinzip", "eigentlich", "halt"],
+  strongOnlyFillers: ["also", "im prinzip"],
+  falseStart: /\b(?:nein|korrektur),\s+/giu,
+  enumeration: /\b(?:erstens|zweitens|drittens|viertens|fünftens|sechstens|siebtens|achtens|neuntens|zehntens)\b\s*[:,]?\s*/giu,
+  tone: {
+    professional: [[/\bhi\b/giu, "Guten Tag"], [/\bdanke dir\b/giu, "Vielen Dank"]],
+    casual: [[/\bguten tag\b/giu, "Hallo"], [/\bvielen dank\b/giu, "Danke"]],
+  },
+  timeCorrections: true,
+};
+
+const englishRules: LanguageRules = {
+  punctuation: englishPunctuation,
+  fillers: ["um", "uh", "you know", "like", "basically", "actually", "sort of", "kind of", "i mean"],
+  strongOnlyFillers: ["like", "actually"],
+  falseStart: /\b(?:no|correction),\s+/giu,
+  enumeration: /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b\s*[:,]?\s*/giu,
+  tone: {
+    professional: [[/\bhi\b/giu, "Dear Sir or Madam,"], [/\bthanks\b/giu, "Thank you very much"]],
+    casual: [[/\bdear sir or madam\b/giu, "Hi"], [/\bthank you very much\b/giu, "Thanks"]],
+  },
+  timeCorrections: false,
+};
+
+const ruleGroups: Record<string, LanguageRules> = { de: germanRules, en: englishRules };
+
+/** Selects the rule group from a language code such as "en" or "en-US". Unknown codes and "auto" use German. */
+export function rulesForLanguage(language: string): LanguageRules {
+  return ruleGroups[language.toLowerCase().split(/[-_]/)[0]] ?? germanRules;
+}
+
 /** Applies only deterministic, on-device transformations; it never calls a model or service. */
 export function polishTranscript(input: string, tone: Tone, level: ProcessingLevel, dictionary: string, language = "de") {
-  const isEnglish = language.toLowerCase().startsWith("en");
-  const punctuation = isEnglish ? englishSpokenPunctuation : germanSpokenPunctuation;
+  const rules = rulesForLanguage(language);
   let text = input.normalize("NFC").replace(/\r\n?/g, "\n").replace(/^\s*(?:\[(?:MUSIK|APPLAUSE|UNVERSTÄNDLICH|BLANK_AUDIO)\]|\((?:Musik|Applaus)\))\s*/giu, "");
-  for (const [pattern, replacement] of punctuation) text = text.replace(pattern, replacement);
-  if (!isEnglish && level !== "light") text = resolveTimeCorrections(text);
-  if (level !== "light") text = removeFillers(text, level, isEnglish);
+  for (const [pattern, replacement] of rules.punctuation) text = text.replace(pattern, replacement);
+  if (rules.timeCorrections && level !== "light") text = resolveTimeCorrections(text);
+  if (level !== "light") text = removeFillers(text, level, rules);
   text = removeDirectRepetitions(text);
-  if (level === "strong") text = removeSimpleFalseStarts(text, isEnglish);
+  if (level === "strong") text = text.replace(rules.falseStart, "");
   text = applyDictionary(text, dictionary);
-  text = formatEnumerations(text, isEnglish);
+  text = text.replace(rules.enumeration, "\n• ");
   text = normalizeSpacing(text);
   text = finishSentences(text);
-  return applyTone(text, tone, isEnglish);
+  return applyTone(text, tone, rules);
 }
 
 function resolveTimeCorrections(text: string) {
@@ -55,21 +100,14 @@ function resolveTimeCorrections(text: string) {
   return text;
 }
 
-function removeFillers(text: string, level: ProcessingLevel, isEnglish = false) {
-  const fillers = isEnglish ? englishFillerWords : germanFillerWords;
-  const active = level === "strong" ? fillers : fillers.filter((word) => !["also", "im prinzip", "like", "actually"].includes(word));
+function removeFillers(text: string, level: ProcessingLevel, rules: LanguageRules) {
+  const active = level === "strong" ? rules.fillers : rules.fillers.filter((word) => !rules.strongOnlyFillers.includes(word));
   const pattern = new RegExp(`(^|[\\s,])(?:${active.map(escapeRegExp).join("|")})(?=[\\s,.!?]|$)[,.]?`, "giu");
   return text.replace(pattern, "$1");
 }
 
 function removeDirectRepetitions(text: string) {
   return text.replace(/(?<![\p{L}\p{N}_'-])([\p{L}][\p{L}'-]*)\s+\1(?![\p{L}\p{N}_'-])/giu, "$1");
-}
-
-// Handles only unambiguous spoken false start patterns without guessing intent.
-function removeSimpleFalseStarts(text: string, isEnglish = false) {
-  const pattern = isEnglish ? /\b(?:no|correction),\s+/giu : /\b(?:nein|korrektur),\s+/giu;
-  return text.replace(pattern, "");
 }
 
 /**
@@ -108,13 +146,6 @@ function applyDictionary(text: string, dictionary: string) {
   return parseDictionary(dictionary).reduce((result, { spoken, written }) => replaceSpokenPhrase(result, spoken, written, "giu"), text);
 }
 
-function formatEnumerations(text: string, isEnglish = false) {
-  if (isEnglish) {
-    return text.replace(/\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b\s*[:,]?\s*/giu, "\n• ");
-  }
-  return text.replace(/\b(?:erstens|zweitens|drittens|viertens|fünftens|sechstens|siebtens|achtens|neuntens|zehntens)\b\s*[:,]?\s*/giu, "\n• ");
-}
-
 function normalizeSpacing(text: string) {
   return text.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/[ \t]+([,.;:!?])/g, "$1").replace(/([,.;:!?])(?=\S)/g, (mark, _punctuation, offset: number, value: string) => (/\d/.test(value[offset - 1] ?? "") && /\d/.test(value[offset + 1])) || /[,.;:!?)\]"'»“”]/.test(value[offset + 1]) ? mark : `${mark} `).replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -131,15 +162,9 @@ function finishSentences(text: string) {
   return paragraphs.filter(Boolean).join("\n\n");
 }
 
-function applyTone(text: string, tone: Tone, isEnglish = false) {
-  if (isEnglish) {
-    if (tone === "professional") return text.replace(/\bhi\b/giu, "Dear Sir or Madam,").replace(/\bthanks\b/giu, "Thank you very much");
-    if (tone === "casual") return text.replace(/\bdear sir or madam\b/giu, "Hi").replace(/\bthank you very much\b/giu, "Thanks");
-    return text;
-  }
-  if (tone === "professional") return text.replace(/\bhi\b/giu, "Guten Tag").replace(/\bdanke dir\b/giu, "Vielen Dank");
-  if (tone === "casual") return text.replace(/\bguten tag\b/giu, "Hallo").replace(/\bvielen dank\b/giu, "Danke");
-  return text;
+function applyTone(text: string, tone: Tone, rules: LanguageRules) {
+  if (tone === "neutral") return text;
+  return rules.tone[tone].reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
 }
 
 function escapeRegExp(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
