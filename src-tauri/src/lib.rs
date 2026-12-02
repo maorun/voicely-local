@@ -5,6 +5,7 @@ use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, BufReader, Read, Wr
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 mod correction_memory;
+mod whisper_prompt;
 use correction_memory::MemoryConfig;
 mod tray;
 
@@ -27,7 +28,7 @@ const WHISPER_MODELS: &[ModelSpec] = &[
 ];
 
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
-struct TranscriptionRequest { wav_base64: String, language: Option<String>, request_id: Option<String> }
+struct TranscriptionRequest { wav_base64: String, language: Option<String>, request_id: Option<String>, prompt: Option<String> }
 
 /// One running Whisper worker. `cancelled` tells the waiting thread that the exit came from a user cancel.
 struct RunningTranscription { child: Mutex<std::process::Child>, cancelled: std::sync::atomic::AtomicBool }
@@ -81,11 +82,17 @@ fn take_early_cancel(state: &TranscriptionState, request_id: &str) -> Result<boo
 
 /// Runs a worker process and returns its output. stdout and stderr drain concurrently from the start, so a chatty
 /// worker cannot block on a full pipe. A request ID makes the run cancellable through `kill_transcription`.
-fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, mut command: Command) -> Result<std::process::Output, String> {
+/// The optional vocabulary prompt comes from private data, so it goes through the worker's stdin and never through its arguments.
+fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, prompt: Option<&str>, mut command: Command) -> Result<std::process::Output, String> {
     // A cancel that arrived before the worker started prevents the start.
     if let Some(id) = request_id { if take_early_cancel(state, id)? { return Err(TRANSCRIPTION_CANCELLED.into()); } }
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| format!("Integrierter Whisper-Worker konnte nicht gestartet werden: {e}"))?;
+    // Write and close stdin right away, so the worker reads to the end of its input. A failed write means the worker
+    // already exited; its exit status reports that. A prompt of at most 1000 characters never fills the pipe buffer.
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Some(prompt) = whisper_prompt::sanitize(prompt) { let _ = stdin.write_all(prompt.as_bytes()); }
+    }
     let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
     let out_thread = thread::spawn(move || { let mut buffer = Vec::new(); if let Some(pipe) = out.as_mut() { let _ = pipe.read_to_end(&mut buffer); } buffer });
     let err_thread = thread::spawn(move || { let mut buffer = Vec::new(); if let Some(pipe) = err.as_mut() { let _ = pipe.read_to_end(&mut buffer); } buffer });
@@ -512,6 +519,11 @@ async fn learned_correction_rules(memory: Option<MemoryConfig>, text: String) ->
     tauri::async_runtime::spawn_blocking(move || correction_memory::learned_rules(memory.as_ref(), &text)).await.map_err(|e| format!("Gelernte Korrekturen konnten nicht geladen werden: {e}"))
 }
 #[tauri::command]
+async fn learned_vocabulary(memory: Option<MemoryConfig>) -> Result<Vec<String>, String> {
+    if memory.is_none() { return Ok(Vec::new()); }
+    tauri::async_runtime::spawn_blocking(move || correction_memory::learned_vocabulary(memory.as_ref())).await.map_err(|e| format!("Vorschläge konnten nicht geladen werden: {e}"))
+}
+#[tauri::command]
 fn validate_correction_memory_url(url: String) -> Result<String, String> { correction_memory::validate_loopback_url(&url) }
 
 #[tauri::command]
@@ -776,7 +788,7 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
     let transcription = (|| {
         let mut command = std::process::Command::new(whisper_worker_path(&app)?);
         command.args([active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto")]);
-        run_cancellable(state.inner(), request.request_id.as_deref(), command)
+        run_cancellable(state.inner(), request.request_id.as_deref(), request.prompt.as_deref(), command)
     })();
     let _ = fs::remove_file(&input);
     let result = transcription?;
@@ -833,7 +845,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -850,7 +862,7 @@ mod tests {
     #[test]
     fn cancel_kills_only_the_matching_transcription_worker() {
         let state = TranscriptionState::default();
-        let runner = { let state = state.clone(); thread::spawn(move || { let mut command = Command::new("sleep"); command.arg("30"); run_cancellable(&state, Some("t1"), command) }) };
+        let runner = { let state = state.clone(); thread::spawn(move || { let mut command = Command::new("sleep"); command.arg("30"); run_cancellable(&state, Some("t1"), None, command) }) };
         let started = Instant::now();
         while state.running.lock().expect("lock").is_empty() { assert!(started.elapsed() < Duration::from_secs(5), "worker did not register"); thread::sleep(Duration::from_millis(10)); }
         assert!(!kill_transcription(&state, "other").expect("kill other"));
@@ -867,10 +879,10 @@ mod tests {
         let state = TranscriptionState::default();
         assert!(!kill_transcription(&state, "t3").expect("early cancel"));
         let mut command = Command::new("echo"); command.arg("never");
-        assert_eq!(run_cancellable(&state, Some("t3"), command).expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
+        assert_eq!(run_cancellable(&state, Some("t3"), None, command).expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
         assert!(state.cancelled_early.lock().expect("lock").is_empty());
         let mut command = Command::new("echo"); command.arg("again");
-        assert!(run_cancellable(&state, Some("t3"), command).is_ok());
+        assert!(run_cancellable(&state, Some("t3"), None, command).is_ok());
     }
 
     #[cfg(unix)]
@@ -903,7 +915,7 @@ mod tests {
     fn finished_transcription_worker_returns_its_output_and_unregisters() {
         let state = TranscriptionState::default();
         let mut command = Command::new("echo"); command.arg("hallo");
-        let output = run_cancellable(&state, Some("t2"), command).expect("output");
+        let output = run_cancellable(&state, Some("t2"), None, command).expect("output");
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hallo");
         assert!(state.running.lock().expect("lock").is_empty());
     }

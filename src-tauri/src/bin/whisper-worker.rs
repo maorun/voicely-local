@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::{env, fs};
+use std::{env, fs, io::{self, IsTerminal, Read}};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 #[derive(Serialize)]
@@ -22,9 +22,24 @@ fn wav_to_samples(data: &[u8]) -> Result<Vec<f32>, String> {
     Ok(samples.ok_or("WAV-Audiodaten fehlen.")?.chunks_exact(2).map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / i16::MAX as f32).collect())
 }
 
+/// Upper bound for the prompt that the worker reads from stdin. The main process limits the prompt as well.
+const MAX_PROMPT_BYTES: u64 = 4 * 1024;
+
+/// Reads the Whisper initial prompt from `reader`. It comes through stdin, not through the arguments, because other
+/// local processes can read arguments with `ps`. Blank or unreadable input means no prompt.
+fn initial_prompt(reader: impl Read) -> Option<String> {
+    let mut bytes = Vec::new();
+    reader.take(MAX_PROMPT_BYTES).read_to_end(&mut bytes).ok()?;
+    // The size limit can split a multi-byte character. Lossy decoding then ends with U+FFFD, which Whisper would read as text.
+    let text = String::from_utf8_lossy(&bytes).trim().trim_end_matches('\u{FFFD}').trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
 fn main() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let model = args.next().ok_or("Modellpfad fehlt.")?; let input = args.next().ok_or("Audiopfad fehlt.")?; let language = args.next().unwrap_or_else(|| "auto".into());
+    // The main process always closes stdin after the prompt. A terminal means a manual start, so the worker must not wait for input.
+    let prompt = if io::stdin().is_terminal() { None } else { initial_prompt(io::stdin()) };
     let audio = fs::read(input).map_err(|e| format!("Audio konnte nicht gelesen werden: {e}"))?;
     let context = WhisperContext::new_with_params(&model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
     let mut state = context.create_state().map_err(|e| e.to_string())?;
@@ -35,6 +50,7 @@ fn main() -> Result<(), String> {
     } else {
         parameters.set_language(Some(&language));
     }
+    if let Some(prompt) = prompt.as_deref() { parameters.set_initial_prompt(prompt); }
     let samples = wav_to_samples(&audio)?;
     if samples.is_empty() { return Err("Die Aufnahme enthielt keine Audiodaten. Bitte sprich etwas länger.".into()); }
     state.full(parameters, &samples).map_err(|e| format!("Lokale Transkription fehlgeschlagen: {e}"))?;
@@ -52,4 +68,29 @@ fn main() -> Result<(), String> {
     };
     let json = serde_json::to_string(&output).map_err(|e| format!("Ergebnis konnte nicht formatiert werden: {e}"))?;
     print!("{}", json); Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{initial_prompt, MAX_PROMPT_BYTES};
+
+    #[test]
+    fn the_worker_reads_the_vocabulary_prompt_from_stdin() {
+        assert_eq!(initial_prompt(" Kubernetes, Voicely \n".as_bytes()).as_deref(), Some("Kubernetes, Voicely"));
+        assert_eq!(initial_prompt("  \n".as_bytes()), None);
+        assert_eq!(initial_prompt("".as_bytes()), None);
+    }
+
+    #[test]
+    fn a_size_cut_inside_a_character_leaves_no_replacement_character() {
+        // The 2-byte character `ä` starts at byte 4095, so the 4096-byte limit keeps only its first byte.
+        let input = format!("{}ä", "a".repeat(MAX_PROMPT_BYTES as usize - 1));
+        assert_eq!(initial_prompt(input.as_bytes()), Some("a".repeat(MAX_PROMPT_BYTES as usize - 1)));
+    }
+
+    #[test]
+    fn the_worker_limits_the_prompt_size() {
+        let long = "a".repeat(10_000);
+        assert_eq!(initial_prompt(long.as_bytes()).map(|prompt| prompt.len()), Some(MAX_PROMPT_BYTES as usize));
+    }
 }
