@@ -161,7 +161,7 @@ export default function App() {
     retainCorrection(textRef.current);
     // Keep the overlay on screen and switch it to the processing phase: the main window is
     // usually in the background, so the overlay is the only visible proof that local work runs.
-    try { setBusy(true); emitDictationPhase("processing"); setStatus("Wird vollständig lokal transkribiert …"); const { wavBase64, sampleCount, recordedSampleCount } = await recorder.finish();
+    try { setBusy(true); emitDictationPhase("processing"); setStatus("Wird vollständig lokal transkribiert …"); const { wavBase64, sampleCount, recordedSampleCount, speechDetected } = await recorder.finish();
       if (run.cancelled) return;
       const effective = applyProfile(settings, await (profilePromise ?? null));
       if (run.cancelled) return;
@@ -169,6 +169,8 @@ export default function App() {
       const durationSeconds = sampleCount / 16_000;
       // The silent pre-roll must not turn an accidental tap into a valid recording: check the audio after the start.
       if (recordedSampleCount < 4_800) { setStatus("Die Aufnahme war zu kurz oder leer. Bitte sprich etwas länger."); setBusy(false); return; }
+      // Whisper invents a sentence for pure silence, so skip the transcription when the recording holds no sound.
+      if (!speechDetected) { setStatus("Keine Sprache erkannt — es wurde nichts eingefügt."); setBusy(false); return; }
       const transcriptionId = run.begin("cancel_local_transcription");
       let transcription: TranscriptionResponse;
       try { transcription = await invoke<TranscriptionResponse>("transcribe_local", { request: { wavBase64, language: effective.language, requestId: transcriptionId } }); } finally { run.end(transcriptionId); }
@@ -218,8 +220,10 @@ export default function App() {
     silenceStartedAtRef.current = null;
     try {
       setRecordingCommand(true); setStatus("Sprachbefehl wird transkribiert …");
-      const { wavBase64, sampleCount } = await recorder.finish();
+      const { wavBase64, sampleCount, speechDetected } = await recorder.finish();
       if (sampleCount < 4_800) { setStatus("Die Aufnahme war zu kurz. Versuche es erneut mit einem längeren Befehl."); setRecordingCommand(false); return; }
+      // Whisper invents text for pure silence, so a silent recording must never reach the command parser.
+      if (!speechDetected) { setStatus("Keine Sprache erkannt — es wurde kein Befehl ausgeführt."); setRecordingCommand(false); return; }
       const transcription = await invoke<TranscriptionResponse>("transcribe_local", { request: { wavBase64, language: settings.language } });
       const output = transcription.text;
       setStatus("Führe Befehl aus …");

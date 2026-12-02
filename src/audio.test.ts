@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildRecording, openCapture, PreRollBuffer, PRE_ROLL_SAMPLES, SAMPLE_RATE } from "./audio";
+import { buildRecording, containsSpeech, openCapture, PreRollBuffer, PRE_ROLL_SAMPLES, SAMPLE_RATE } from "./audio";
 
 const frames = (seconds: number, value: number, frameSize = 4_000) => Array.from({ length: Math.ceil((seconds * SAMPLE_RATE) / frameSize) }, () => new Float32Array(frameSize).fill(value));
 const wavDataBytes = (wavBase64: string) => { const bytes = Uint8Array.from(atob(wavBase64), (char) => char.charCodeAt(0)); return new DataView(bytes.buffer).getUint32(40, true); };
@@ -186,5 +186,44 @@ describe("openCapture", () => {
     const recording = capture.begin(vi.fn());
 
     await expect(recording.finish()).resolves.toMatchObject({ sampleCount: 0 });
+  });
+});
+
+describe("containsSpeech", () => {
+  it("erkennt Stille nicht als Sprache", () => {
+    expect(containsSpeech(new Float32Array(2 * SAMPLE_RATE))).toBe(false);
+    expect(buildRecording(new Float32Array(0), frames(2, 0)).speechDetected).toBe(false);
+  });
+
+  it("erkennt leises Grundrauschen nicht als Sprache", () => {
+    expect(containsSpeech(new Float32Array(2 * SAMPLE_RATE).fill(0.003))).toBe(false);
+  });
+
+  it("erkennt ein Signal mit hörbarem Pegel als Sprache", () => {
+    expect(buildRecording(new Float32Array(0), frames(1, 0.2)).speechDetected).toBe(true);
+  });
+
+  it("ignoriert einen sehr kurzen Knackser", () => {
+    const samples = new Float32Array(2 * SAMPLE_RATE); samples.fill(0.5, 0, 800);
+    expect(containsSpeech(samples)).toBe(false);
+  });
+
+  it("verlangt mindestens zwei laute 100-ms-Fenster", () => {
+    const window = SAMPLE_RATE / 10;
+    const one = new Float32Array(2 * SAMPLE_RATE); one.fill(0.2, 0, window);
+    const two = new Float32Array(2 * SAMPLE_RATE); two.fill(0.2, 0, 2 * window);
+    expect(containsSpeech(one)).toBe(false);
+    expect(containsSpeech(two)).toBe(true);
+  });
+
+  it("liegt knapp unter und knapp über der RMS-Schwelle", () => {
+    expect(containsSpeech(new Float32Array(2 * SAMPLE_RATE).fill(0.0115))).toBe(false);
+    expect(containsSpeech(new Float32Array(2 * SAMPLE_RATE).fill(0.013))).toBe(true);
+  });
+
+  it("ignoriert ein unvollständiges letztes Fenster", () => {
+    const window = SAMPLE_RATE / 10;
+    const samples = new Float32Array(2 * window - 1); samples.fill(0.2);
+    expect(containsSpeech(samples)).toBe(false);
   });
 });
