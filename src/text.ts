@@ -133,19 +133,73 @@ export function replaceSpokenPhrase(text: string, spoken: string, written: strin
 
 export type DictionaryEntry = { spoken: string; written: string };
 
+export type DictionaryIssue = "empty" | "missing-arrow" | "missing-spoken" | "missing-written" | "duplicate";
+
+export const dictionaryIssueMessages: Record<DictionaryIssue, string> = {
+  empty: "Die Regel ist leer.",
+  "missing-arrow": "Die Regel braucht „=>“ zwischen gesprochen und geschrieben.",
+  "missing-spoken": "Vor „=>“ fehlt die gesprochene Form.",
+  "missing-written": "Nach „=>“ fehlt die gewünschte Schreibweise.",
+  duplicate: "Diese gesprochene Form steht schon in einer früheren Regel.",
+};
+
+function parseDictionaryRule(rule: string): DictionaryEntry | DictionaryIssue {
+  const trimmed = rule.trim();
+  if (!trimmed) return "empty";
+  const parts = trimmed.split("=>");
+  if (parts.length < 2) return "missing-arrow";
+  const spoken = parts[0].trim();
+  const written = parts.slice(1).join("=>").trim();
+  if (!spoken) return "missing-spoken";
+  if (!written) return "missing-written";
+  return { spoken, written };
+}
+
+const isCommentRule = (rule: string) => rule.trim().startsWith("#");
+const spokenKey = (spoken: string) => spoken.split(/\s+/).join(" ").toLowerCase();
+
+/** Splits the stored dictionary text into one rule per line. Blank separator lines carry no rule and are dropped. */
+export function dictionaryRulesFromText(dictionary: string) {
+  return dictionary.split(/\r?\n/).filter((line) => line.trim() !== "");
+}
+
+/** Returns one entry per rule: `null` for a valid rule or a comment, otherwise the first problem found. */
+export function validateDictionaryRules(rules: readonly string[]): Array<DictionaryIssue | null> {
+  const seen = new Set<string>();
+  return rules.map((rule) => {
+    if (isCommentRule(rule)) return null;
+    const parsed = parseDictionaryRule(rule);
+    if (typeof parsed === "string") return parsed;
+    const key = spokenKey(parsed.spoken);
+    if (seen.has(key)) return "duplicate";
+    seen.add(key);
+    return null;
+  });
+}
+
+/** Builds the stored dictionary text from the valid rules only. Invalid rules stay out of the saved text. */
+export function dictionaryTextFromRules(rules: readonly string[]) {
+  const issues = validateDictionaryRules(rules);
+  return rules.filter((_, index) => issues[index] === null).map((rule) => rule.trim()).join("\n");
+}
+
+/** Applies the valid rules of the editor to a sample sentence. */
+export function previewDictionary(sample: string, rules: readonly string[]) {
+  return applyDictionary(sample, dictionaryTextFromRules(rules));
+}
+
 /**
- * Parses the personal dictionary: one `spoken => written` rule per line. Empty lines, comments (`#`) and incomplete
- * rules are skipped. The text replacement and the Whisper vocabulary both use this parser, so they accept the same lines.
+ * Parses the personal dictionary: one `spoken => written` rule per line. Empty lines, comments (`#`), incomplete rules
+ * and a later duplicate spoken form are skipped. The editor preview, the text replacement and the Whisper vocabulary
+ * all use this parser, so they accept the same rules.
  */
 export function parseDictionary(dictionary: string): DictionaryEntry[] {
-  return dictionary.split(/\r?\n/).flatMap((line) => {
-    const trimmedLine = line.trim();
-    if (!trimmedLine || trimmedLine.startsWith("#")) return [];
-    const parts = trimmedLine.split("=>");
-    if (parts.length < 2) return [];
-    const spoken = parts[0].trim();
-    const written = parts.slice(1).join("=>").trim();
-    return spoken && written ? [{ spoken, written }] : [];
+  const rules = dictionaryRulesFromText(dictionary);
+  const issues = validateDictionaryRules(rules);
+  return rules.flatMap((rule, index) => {
+    if (issues[index] !== null || isCommentRule(rule)) return [];
+    const parsed = parseDictionaryRule(rule);
+    return typeof parsed === "string" ? [] : [parsed];
   });
 }
 

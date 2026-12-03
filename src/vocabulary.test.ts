@@ -40,6 +40,11 @@ describe("dictionaryVocabulary", () => {
     expect(dictionaryVocabulary(dictionary)).toEqual(["Kubernetes", "10 Euro", "Typeless"]);
     expect(dictionaryVocabulary("")).toEqual([]);
   });
+
+  it("uses only the first rule of a duplicate spoken form", () => {
+    expect(dictionaryVocabulary("tayless => Typeless\nRovo => Rovo Dev\nTayless => Tayless Inc")).toEqual(["Typeless", "Rovo Dev"]);
+    expect(suggestionsFor(["Tayless Inc"], [], "tayless => Typeless\nTayless => Tayless Inc")).toEqual(["Tayless Inc"]);
+  });
 });
 
 describe("suggestionsFor", () => {

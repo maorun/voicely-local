@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDictionary, polishTranscript, rulesForLanguage } from "./text";
+import { dictionaryRulesFromText, dictionaryTextFromRules, parseDictionary, polishTranscript, previewDictionary, rulesForLanguage, validateDictionaryRules } from "./text";
 
 describe("polishTranscript", () => {
   it("converts spoken punctuation only for whole words", () => {
@@ -146,7 +146,72 @@ describe("parseDictionary", () => {
     expect(parseDictionary("")).toEqual([]);
   });
 
+  it("skips a later duplicate spoken form like the editor", () => {
+    expect(parseDictionary("Tayless => Typeless\ntayless => Anders\nRovo Dev => Rovo Dev")).toEqual([
+      { spoken: "Tayless", written: "Typeless" },
+      { spoken: "Rovo Dev", written: "Rovo Dev" },
+    ]);
+  });
+
   it("feeds the same rules to the text replacement", () => {
     expect(polishTranscript("das ist tayless", "neutral", "light", "Tayless => Typeless\nohne pfeil", "de")).toBe("Das ist Typeless.");
+  });
+});
+
+describe("dictionary rule editor helpers", () => {
+  it("splits the stored text into one rule per line", () => {
+    expect(dictionaryRulesFromText("a => b\nc => d\n")).toEqual(["a => b", "c => d"]);
+    expect(dictionaryRulesFromText("")).toEqual([]);
+  });
+
+  it("drops blank separator lines of a stored dictionary", () => {
+    expect(dictionaryRulesFromText("a => b\n\n  \r\nc => d")).toEqual(["a => b", "c => d"]);
+  });
+
+  it("reports a rule without => and does not save it", () => {
+    const rules = ["Tayless => Typeless", "nur ein Wort"];
+    expect(validateDictionaryRules(rules)).toEqual([null, "missing-arrow"]);
+    expect(dictionaryTextFromRules(rules)).toBe("Tayless => Typeless");
+  });
+
+  it("reports empty rules and empty sides", () => {
+    expect(validateDictionaryRules(["", "   ", " => x", "x =>"])).toEqual(["empty", "empty", "missing-spoken", "missing-written"]);
+  });
+
+  it("reports a duplicate spoken form and keeps the first rule", () => {
+    const rules = ["Rovo  Dev => Rovo Dev", "rovo dev => ROVO", "anders => Anders"];
+    expect(validateDictionaryRules(rules)).toEqual([null, "duplicate", null]);
+    expect(dictionaryTextFromRules(rules)).toBe("Rovo  Dev => Rovo Dev\nanders => Anders");
+  });
+
+  it("keeps comment rules and ignores them in the preview", () => {
+    const rules = ["# Namen", "tayless => Typeless", "# alt => neu"];
+    expect(validateDictionaryRules(rules)).toEqual([null, null, null]);
+    expect(dictionaryTextFromRules(rules)).toBe("# Namen\ntayless => Typeless\n# alt => neu");
+    expect(previewDictionary("tayless und alt", rules)).toBe("Typeless und alt");
+  });
+
+  it("updates the preview after each rule edit", () => {
+    const sample = "ich nutze tayless";
+    expect(previewDictionary(sample, ["tayless"])).toBe("ich nutze tayless");
+    expect(previewDictionary(sample, ["tayless =>"])).toBe("ich nutze tayless");
+    expect(previewDictionary(sample, ["tayless => Typeless"])).toBe("ich nutze Typeless");
+    expect(previewDictionary(sample, ["tayless => Typeless Local"])).toBe("ich nutze Typeless Local");
+  });
+
+  it("skips a later duplicate spoken form at runtime like the editor does", () => {
+    // Without the skip, the second rule would chain on the output of the first rule and give "c b".
+    const rules = ["a => a b", "a => c"];
+    expect(polishTranscript("a", "neutral", "light", rules.join("\n"))).toBe("A b.");
+    expect(previewDictionary("a", rules)).toBe("a b");
+  });
+
+  it("matches the runtime result of polishTranscript for the same rules", () => {
+    const rules = ["tayless => Typeless", "# Kommentar", "Rovo  Dev => Rovo Dev", "ungültig", "tayless => tayless extra"];
+    const sample = "tayless und rovo dev";
+    const raw = rules.join("\n");
+    expect(previewDictionary(sample, rules)).toBe("Typeless und Rovo Dev");
+    expect(polishTranscript(sample, "neutral", "light", dictionaryTextFromRules(rules))).toBe("Typeless und Rovo Dev.");
+    expect(polishTranscript(sample, "neutral", "light", raw)).toBe("Typeless und Rovo Dev.");
   });
 });

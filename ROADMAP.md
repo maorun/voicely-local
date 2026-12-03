@@ -56,15 +56,6 @@ No open entry.
 - **Goal:** Add an export action that writes the selected entries as Markdown or JSON to a user-selected local path. Export text and metadata only.
 - **Acceptance test:** A unit test builds the Markdown export of 2 entries and expects the text, the date and the word count. The export holds no audio field.
 
-### Replace the dictionary text area with a validated table editor
-
-- **Rank:** Feature model. Total 24/40 (dictation 7, privacy 7, harmony 6, safety 4). Effort M. Estimate.
-- **Area:** feature, settings, text-cleanup.
-- **Code:** `src/App.tsx`, `src/text.ts`.
-- **Problem:** The dictionary uses one text area with the `spoken => written` syntax. A wrong line fails without a message, and the user does not see the effect.
-- **Goal:** Add a table editor with one row per rule, a validation message for an empty or duplicate rule, and a live preview that applies the rules to a sample sentence.
-- **Acceptance test:** A rule without `=>` shows a validation message and is not saved. The preview shows the replacement while the user types.
-
 ### Resume an interrupted model download after a restart
 
 - **Rank:** Feature model. Total 23/40 (dictation 6, privacy 6, harmony 6, safety 5). Effort M. Estimate.
