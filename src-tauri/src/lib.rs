@@ -140,7 +140,7 @@ enum WorkerEvent { Token(String), Done, Error(String), Cancelled }
 
 struct LlmWorkerHandle { child: Mutex<std::process::Child>, stdin: Mutex<std::process::ChildStdin>, model_path: PathBuf, last_used: Mutex<Instant> }
 #[derive(Clone, Default)]
-struct LlmWorkerState { active: Arc<Mutex<Option<Arc<LlmWorkerHandle>>>>, pending: Arc<Mutex<HashMap<String, Sender<WorkerEvent>>>>, preparing: Arc<Mutex<HashSet<String>>>, cancelled_before_start: Arc<Mutex<HashSet<String>>> }
+struct LlmWorkerState { active: Arc<Mutex<Option<Arc<LlmWorkerHandle>>>>, pending: Arc<Mutex<HashMap<String, Sender<WorkerEvent>>>>, preparing: Arc<Mutex<HashSet<String>>>, cancelled_before_start: Arc<Mutex<HashSet<String>>>, benchmarking: Arc<std::sync::atomic::AtomicBool> }
 /// Returns true once when a cancel request arrived before generation started, for example during a memory recall.
 fn take_cancelled_before_start(workers: &LlmWorkerState, request_id: &str) -> bool { workers.cancelled_before_start.lock().map(|mut cancelled| cancelled.remove(request_id)).unwrap_or(false) }
 /// Registers a generation unless a cancel arrived first. Lock order is always `pending`, then `cancelled_before_start`,
@@ -170,6 +170,16 @@ fn prepare_instruction(workers: &LlmWorkerState, request_id: &str, base: &str, m
 struct RewriteGuard { workers: LlmWorkerState, request_id: String }
 impl RewriteGuard { fn new(workers: &LlmWorkerState, request_id: &str) -> Self { if let Ok(mut preparing) = workers.preparing.lock() { preparing.insert(request_id.into()); } Self { workers: workers.clone(), request_id: request_id.into() } } }
 impl Drop for RewriteGuard { fn drop(&mut self) { if let Ok(mut preparing) = self.workers.preparing.lock() { preparing.remove(&self.request_id); } take_cancelled_before_start(&self.workers, &self.request_id); } }
+/// Owns the single running benchmark. The flag clears on every return path, so a failed run never blocks the next one.
+struct BenchmarkGuard { flag: Arc<std::sync::atomic::AtomicBool> }
+impl BenchmarkGuard {
+    fn claim(workers: &LlmWorkerState) -> Result<Self, String> {
+        use std::sync::atomic::Ordering;
+        if workers.benchmarking.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() { return Err("Ein Benchmark läuft bereits.".into()); }
+        Ok(Self { flag: workers.benchmarking.clone() })
+    }
+}
+impl Drop for BenchmarkGuard { fn drop(&mut self) { self.flag.store(false, std::sync::atomic::Ordering::SeqCst); } }
 #[derive(Clone, Serialize)] #[serde(rename_all = "camelCase")]
 struct ActivationStatus { model_id: String, phase: &'static str, message: String }
 
@@ -498,6 +508,7 @@ fn generate_local(app: &AppHandle, workers: &LlmWorkerState, request_id: &str, m
 #[tauri::command]
 async fn rewrite_local(app: AppHandle, workers: State<'_, LlmWorkerState>, text: String, action: String, target_language: Option<String>, request_id: String, memory: Option<MemoryConfig>) -> Result<String, String> {
     let _guard = RewriteGuard::new(workers.inner(), &request_id);
+    if workers.benchmarking.load(std::sync::atomic::Ordering::SeqCst) { return Err("Der Modell-Benchmark läuft. Starte die Textaktion danach erneut.".into()); }
     let base_instruction = rewrite_instruction(&action, target_language.as_deref())?; if text.trim().is_empty() { return Err("Es gibt keinen Text zum Umformulieren.".into()); }
     // Optional local Hindsight recall. Without the option or a reachable server, the instruction stays unchanged.
     let instruction = if memory.is_some() { let (base, query, state, id) = (base_instruction.clone(), text.clone(), workers.inner().clone(), request_id.clone()); tauri::async_runtime::spawn_blocking(move || prepare_instruction(&state, &id, &base, memory.as_ref(), &query)).await.unwrap_or(Ok(base_instruction))? } else { prepare_instruction(workers.inner(), &request_id, &base_instruction, None, &text)? };
@@ -530,9 +541,105 @@ fn validate_correction_memory_url(url: String) -> Result<String, String> { corre
 async fn warm_up_text_model(app: AppHandle, workers: State<'_, LlmWorkerState>) -> Result<bool, String> {
     // Called at startup and after activating a model so the Metal load happens
     // proactively instead of during the user's first rewrite click.
+    // A running benchmark owns the worker. A warm-up with another model would kill it mid-run.
+    if workers.benchmarking.load(std::sync::atomic::Ordering::SeqCst) { return Ok(false); }
     let Ok(model) = active_text_model_path(&app) else { return Ok(false); };
     let workers = workers.inner().clone();
     tauri::async_runtime::spawn_blocking(move || spawn_worker(&app, &workers, model).map(|_| true)).await.map_err(|e| format!("Aufwärmen fehlgeschlagen: {e}"))?
+}
+
+/// Fixed benchmark prompt. It is a constant, never dictated text, and it never reaches the diagnostics log.
+const BENCHMARK_PROMPT: &str = "<|im_start|>system\nYou are a local writing assistant. Reply with the final text only.<|im_end|>\n<|im_start|>user\nTEXT:\nThe quick brown fox jumps over the lazy dog near the quiet river bank. Rewrite this text as a short professional note.\n/no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+const BENCHMARK_MAX_TOKENS: u32 = 64;
+const BENCHMARK_WHISPER_TIMEOUT: Duration = Duration::from_secs(120);
+#[derive(Serialize, Clone, Debug, PartialEq)] #[serde(rename_all = "camelCase")]
+struct WhisperBenchmark { model: String, load_ms: u64, run_ms: u64, total_ms: u64 }
+#[derive(Serialize, Clone, Debug, PartialEq)] #[serde(rename_all = "camelCase")]
+struct LlmBenchmark { model: String, load_ms: u64, generate_ms: u64, tokens: u32, tokens_per_second: f64, total_ms: u64 }
+#[derive(Serialize, Clone, Debug, PartialEq)] #[serde(rename_all = "camelCase")]
+struct BenchmarkReport { whisper: WhisperBenchmark, llm: Option<LlmBenchmark>, llm_error: Option<String>, total_ms: u64 }
+fn tokens_per_second(tokens: u32, generate_ms: u64) -> f64 { if generate_ms == 0 { 0.0 } else { ((tokens as f64) * 1000.0 / generate_ms as f64 * 10.0).round() / 10.0 } }
+/// One diagnostics line with model IDs, counts and durations only. It never includes sample text or model output.
+fn benchmark_log_line(report: &BenchmarkReport) -> String {
+    let llm = match &report.llm {
+        Some(llm) => format!("llm={} load_ms={} generate_ms={} tokens={} tokens_per_s={:.1} total_ms={}", llm.model, llm.load_ms, llm.generate_ms, llm.tokens, llm.tokens_per_second, llm.total_ms),
+        None if report.llm_error.is_some() => "llm=failed".into(),
+        None => "llm=none".into(),
+    };
+    format!("[benchmark] whisper={} load_ms={} run_ms={} total_ms={} | {} | total_ms={}", report.whisper.model, report.whisper.load_ms, report.whisper.run_ms, report.whisper.total_ms, llm, report.total_ms)
+}
+fn benchmark_whisper(app: &AppHandle) -> Result<WhisperBenchmark, String> {
+    let model_path = active_whisper_model_path(app)?;
+    let model = model_path.file_name().and_then(|name| name.to_str()).unwrap_or("whisper").to_string();
+    let started = Instant::now();
+    let mut child = Command::new(whisper_worker_path(app)?).args([model_path.to_str().ok_or("Ungültiger Modellpfad")?, "--benchmark"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Integrierter Whisper-Worker konnte nicht gestartet werden: {e}"))?;
+    // Drain both pipes from process start, so native diagnostics cannot block the child.
+    let mut stdout = child.stdout.take().ok_or("Whisper-Worker-Ausgabe konnte nicht geöffnet werden.")?; let mut stderr = child.stderr.take().ok_or("Whisper-Worker-Fehlerausgabe konnte nicht geöffnet werden.")?;
+    let stdout_reader = thread::spawn(move || { let mut buffer = Vec::new(); let _ = stdout.read_to_end(&mut buffer); buffer });
+    let stderr_reader = thread::spawn(move || { let mut buffer = Vec::new(); let _ = stderr.read_to_end(&mut buffer); buffer });
+    let deadline = Instant::now() + BENCHMARK_WHISPER_TIMEOUT;
+    let status = loop {
+        match child.try_wait().map_err(|e| format!("Whisper-Benchmark konnte nicht überwacht werden: {e}"))? {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => { let _ = child.kill(); let _ = child.wait(); return Err("Der Whisper-Benchmark hat nach 120 Sekunden keine Antwort geliefert und wurde beendet.".into()); }
+            None => thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    let (stdout, stderr) = (stdout_reader.join().unwrap_or_default(), stderr_reader.join().unwrap_or_default());
+    let total_ms = started.elapsed().as_millis() as u64;
+    if !status.success() { return Err(format!("Whisper-Benchmark fehlgeschlagen: {}", String::from_utf8_lossy(&stderr).trim())); }
+    let value: serde_json::Value = serde_json::from_slice(&stdout).map_err(|_| "Whisper-Benchmark lieferte keine gültige Messung.".to_string())?;
+    let field = |name: &str| value.get(name).and_then(|v| v.as_u64()).ok_or_else(|| "Whisper-Benchmark lieferte keine gültige Messung.".to_string());
+    Ok(WhisperBenchmark { model, load_ms: field("loadMs")?, run_ms: field("runMs")?, total_ms })
+}
+fn benchmark_llm(app: &AppHandle, workers: &LlmWorkerState, model_path: PathBuf) -> Result<LlmBenchmark, String> {
+    let busy = workers.pending.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.len() + workers.preparing.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.len();
+    if busy > 0 { return Err("Das Schreibmodell ist gerade beschäftigt. Starte den Benchmark nach der laufenden Textaktion erneut.".into()); }
+    let model = model_path.file_name().and_then(|name| name.to_str()).unwrap_or("llm").to_string();
+    // Stop a warm worker first so the load time is a real cold load. Hard-kill only, see `spawn_worker`.
+    if let Some(old) = workers.active.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.take() { let _ = old.child.lock().map(|mut child| child.kill()); }
+    let started = Instant::now();
+    let handle = spawn_worker(app, workers, model_path)?;
+    let load_ms = started.elapsed().as_millis() as u64;
+    let request_id = format!("benchmark-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    workers.pending.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.insert(request_id.clone(), sender);
+    let request = serde_json::json!({ "type": "generate", "id": request_id, "prompt": BENCHMARK_PROMPT, "max_tokens": BENCHMARK_MAX_TOKENS });
+    let sent = handle.stdin.lock().map_err(|_| "LLM-Worker-Eingabe konnte nicht gesperrt werden.".to_string()).and_then(|mut stdin| writeln!(stdin, "{request}").map_err(|e| format!("Anfrage an den lokalen Schreib-Worker fehlgeschlagen: {e}")));
+    if let Err(error) = sent { if let Ok(mut pending) = workers.pending.lock() { pending.remove(&request_id); } return Err(error); }
+    let generate_started = Instant::now(); let mut tokens = 0_u32;
+    // Count events only; the generated text is dropped immediately and never stored or logged.
+    let result: Result<(), String> = loop {
+        match receiver.recv_timeout(Duration::from_secs(90)) {
+            Ok(WorkerEvent::Token(_)) => tokens += 1,
+            Ok(WorkerEvent::Done) => break Ok(()),
+            Ok(WorkerEvent::Error(message)) => break Err(message),
+            Ok(WorkerEvent::Cancelled) => break Err("Der Benchmark wurde abgebrochen.".into()),
+            Err(_) => { terminate_worker(workers, &handle); break Err("Der Benchmark des Schreibmodells hat nach 90 Sekunden keine Antwort geliefert und wurde beendet.".into()) }
+        }
+    };
+    if let Ok(mut pending) = workers.pending.lock() { pending.remove(&request_id); }
+    result?;
+    *handle.last_used.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")? = Instant::now();
+    let generate_ms = generate_started.elapsed().as_millis() as u64;
+    Ok(LlmBenchmark { model, load_ms, generate_ms, tokens, tokens_per_second: tokens_per_second(tokens, generate_ms), total_ms: started.elapsed().as_millis() as u64 })
+}
+#[tauri::command]
+async fn benchmark_models(app: AppHandle, workers: State<'_, LlmWorkerState>) -> Result<BenchmarkReport, String> {
+    let workers = workers.inner().clone();
+    // Claim before the busy check, so a rewrite either sees the flag or the benchmark sees its `preparing` entry.
+    let guard = BenchmarkGuard::claim(&workers)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard; let started = Instant::now();
+        let whisper = benchmark_whisper(&app)?;
+        // Only a missing model selection skips the stage. Any other model error is reported with the finished Whisper result.
+        let (llm, llm_error) = if active_model_id(&app).is_none() { (None, None) } else {
+            match active_text_model_path(&app).and_then(|path| benchmark_llm(&app, &workers, path)) { Ok(llm) => (Some(llm), None), Err(error) => (None, Some(error)) }
+        };
+        let report = BenchmarkReport { whisper, llm, llm_error, total_ms: started.elapsed().as_millis() as u64 };
+        append_diagnostic_log(&app, &benchmark_log_line(&report));
+        Ok(report)
+    }).await.map_err(|e| format!("Benchmark fehlgeschlagen: {e}"))?
 }
 
 #[tauri::command]
@@ -845,7 +952,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -918,6 +1025,54 @@ mod tests {
         let output = run_cancellable(&state, Some("t2"), None, command).expect("output");
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hallo");
         assert!(state.running.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn benchmark_log_line_holds_timings_only_and_omits_the_fixed_sample_words() {
+        let report = BenchmarkReport {
+            whisper: WhisperBenchmark { model: "ggml-small.bin".into(), load_ms: 800, run_ms: 1200, total_ms: 2100 },
+            llm: Some(LlmBenchmark { model: "qwen3.gguf".into(), load_ms: 3000, generate_ms: 2000, tokens: 40, tokens_per_second: tokens_per_second(40, 2000), total_ms: 5000 }),
+            llm_error: None,
+            total_ms: 7200,
+        };
+        let line = benchmark_log_line(&report);
+        assert_eq!(line, "[benchmark] whisper=ggml-small.bin load_ms=800 run_ms=1200 total_ms=2100 | llm=qwen3.gguf load_ms=3000 generate_ms=2000 tokens=40 tokens_per_s=20.0 total_ms=5000 | total_ms=7200");
+        // No word of the fixed sample may reach the log.
+        for word in ["quick", "brown", "fox", "lazy", "river", "professional", "Rewrite"] { assert!(!line.contains(word), "{word}"); }
+        assert!(!benchmark_log_line(&BenchmarkReport { llm: None, ..report.clone() }).contains("llm=qwen3"));
+    }
+
+    #[test]
+    fn benchmark_guard_allows_one_run_and_clears_on_drop() {
+        let workers = LlmWorkerState::default();
+        let guard = BenchmarkGuard::claim(&workers).expect("first claim");
+        assert!(BenchmarkGuard::claim(&workers).is_err());
+        drop(guard);
+        assert!(BenchmarkGuard::claim(&workers).is_ok());
+    }
+
+    #[test]
+    fn failed_llm_stage_keeps_the_whisper_result_and_logs_no_error_text() {
+        let report = BenchmarkReport { whisper: WhisperBenchmark { model: "w.bin".into(), load_ms: 1, run_ms: 2, total_ms: 3 }, llm: None, llm_error: Some("Pfad /Users/x/geheim.gguf fehlt".into()), total_ms: 4 };
+        let line = benchmark_log_line(&report);
+        assert_eq!(line, "[benchmark] whisper=w.bin load_ms=1 run_ms=2 total_ms=3 | llm=failed | total_ms=4");
+        assert_eq!(serde_json::to_value(&report).expect("json")["llmError"], "Pfad /Users/x/geheim.gguf fehlt");
+    }
+
+    #[test]
+    fn tokens_per_second_rounds_and_handles_zero_duration() {
+        assert_eq!(tokens_per_second(0, 0), 0.0);
+        assert_eq!(tokens_per_second(10, 0), 0.0);
+        assert_eq!(tokens_per_second(64, 3200), 20.0);
+        assert_eq!(tokens_per_second(7, 3000), 2.3);
+    }
+
+    #[test]
+    fn benchmark_report_serializes_a_duration_for_each_stage() {
+        let report = BenchmarkReport { whisper: WhisperBenchmark { model: "m".into(), load_ms: 1, run_ms: 2, total_ms: 3 }, llm: Some(LlmBenchmark { model: "l".into(), load_ms: 4, generate_ms: 5, tokens: 6, tokens_per_second: 1200.0, total_ms: 9 }), llm_error: None, total_ms: 12 };
+        let json = serde_json::to_value(&report).expect("json");
+        assert_eq!(json["whisper"]["loadMs"], 1); assert_eq!(json["whisper"]["runMs"], 2); assert_eq!(json["whisper"]["totalMs"], 3);
+        assert_eq!(json["llm"]["loadMs"], 4); assert_eq!(json["llm"]["tokensPerSecond"], 1200.0); assert_eq!(json["llm"]["totalMs"], 9); assert_eq!(json["totalMs"], 12);
     }
 
     #[test]
