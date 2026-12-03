@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDictionary, polishTranscript } from "./text";
+import { parseDictionary, polishTranscript, rulesForLanguage } from "./text";
 
 describe("polishTranscript", () => {
   it("converts spoken punctuation only for whole words", () => {
@@ -78,6 +78,60 @@ describe("polishTranscript", () => {
 
   it("preserves German rules for language de when English words occur", () => {
     expect(polishTranscript("add a comma here comma then stop", "neutral", "light", "", "de")).toBe("Add a comma here comma then stop.");
+  });
+
+  it("ends a sentence that starts with a question word with a question mark", () => {
+    expect(polishTranscript("wie spät ist es", "neutral", "standard", "", "de")).toBe("Wie spät ist es?");
+    expect(polishTranscript("what time is it", "neutral", "standard", "", "en")).toBe("What time is it?");
+    expect(polishTranscript("Warum nicht", "neutral", "strong", "", "de")).toBe("Warum nicht?");
+    expect(polishTranscript("das passt. wann kommst du", "neutral", "standard", "", "de")).toBe("Das passt.\nWann kommst du?");
+  });
+
+  it("keeps an existing end mark and matches whole question words only", () => {
+    expect(polishTranscript("Wie spät ist es?", "neutral", "standard", "", "de")).toBe("Wie spät ist es?");
+    expect(polishTranscript("Wie schön!", "neutral", "standard", "", "de")).toBe("Wie schön!");
+    expect(polishTranscript("wasser ist nass", "neutral", "standard", "", "de")).toBe("Wasser ist nass.");
+    expect(polishTranscript("however it works", "neutral", "standard", "", "en")).toBe("However it works.");
+    expect(polishTranscript("what time is it", "neutral", "standard", "", "de")).toBe("What time is it.");
+  });
+
+  it("keeps the period for a question word at the light level", () => {
+    expect(polishTranscript("wie spät ist es", "neutral", "light", "", "de")).toBe("Wie spät ist es.");
+    expect(polishTranscript("what time is it", "neutral", "light", "", "en")).toBe("What time is it.");
+    expect(polishTranscript("wie spät ist es?", "neutral", "light", "", "de")).toBe("Wie spät ist es?");
+  });
+
+  it("applies the question rule to English at the strong level", () => {
+    expect(polishTranscript("how does it work", "neutral", "strong", "", "en")).toBe("How does it work?");
+  });
+
+  it("keeps the period for a fixed statement phrase that starts with a question word", () => {
+    expect(polishTranscript("wie gesagt wir kommen morgen", "neutral", "standard", "", "de")).toBe("Wie gesagt wir kommen morgen.");
+    expect(polishTranscript("was mich betrifft passt das", "neutral", "standard", "", "de")).toBe("Was mich betrifft passt das.");
+    expect(polishTranscript("wie besprochen schicke ich die datei", "neutral", "strong", "", "de")).toBe("Wie besprochen schicke ich die datei.");
+    expect(polishTranscript("as I said what matters is time", "neutral", "standard", "", "en")).toBe("As I said what matters is time.");
+    expect(polishTranscript("which means we start today", "neutral", "standard", "", "en")).toBe("Which means we start today.");
+    expect(polishTranscript("wie gesagter wert", "neutral", "standard", "", "de")).toBe("Wie gesagter wert?");
+  });
+
+  it("keeps the period for each listed statement phrase of each language", () => {
+    for (const language of ["de", "en"]) {
+      const rules = rulesForLanguage(language);
+      for (const phrase of rules.statementPhrases) {
+        expect(rules.questionWords).toContain(phrase.split(" ")[0]);
+        const expected = `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} test.`;
+        expect(polishTranscript(`${phrase} test`, "neutral", "standard", "", language)).toBe(expected);
+      }
+    }
+  });
+
+  it("checks the question word after the filler removal of the level", () => {
+    expect(polishTranscript("äh wie spät ist es", "neutral", "standard", "", "de")).toBe("Wie spät ist es?");
+    expect(polishTranscript("um what time is it", "neutral", "standard", "", "en")).toBe("What time is it?");
+  });
+
+  it("leaves a question word in an enumeration item without a question mark", () => {
+    expect(polishTranscript("erstens wie geht das zweitens warum", "neutral", "standard", "", "de")).toBe("• wie geht das\n• warum");
   });
 });
 
