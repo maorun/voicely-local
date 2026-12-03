@@ -15,6 +15,10 @@ type LanguageRules = {
   tone: { professional: Rewrite; casual: Rewrite };
   /** Rewrites a spoken time correction such as "um 3 Uhr, ich meine 4 Uhr". */
   timeCorrections: boolean;
+  /** A sentence that starts with one of these words ends with "?" at the standard and strong level. */
+  questionWords: string[];
+  /** Statement openers that start with a question word. A sentence with one of these phrases keeps its period. */
+  statementPhrases: string[];
 };
 
 const germanPunctuation: Array<[RegExp, string]> = [
@@ -46,6 +50,8 @@ const germanRules: LanguageRules = {
     casual: [[/\bguten tag\b/giu, "Hallo"], [/\bvielen dank\b/giu, "Danke"]],
   },
   timeCorrections: true,
+  questionWords: ["wer", "wen", "wem", "wessen", "was", "wann", "wo", "woher", "wohin", "warum", "weshalb", "wieso", "weswegen", "wie", "welche", "welcher", "welches", "welchen", "welchem", "womit", "wofür", "wozu", "wodurch", "woran", "worauf", "worüber", "wovon"],
+  statementPhrases: ["wie gesagt", "wie besprochen", "wie erwähnt", "wie vereinbart", "wie gewohnt", "wie immer", "wie folgt", "wie schon gesagt", "was mich betrifft", "was das betrifft", "was ich meine", "wo wir gerade dabei sind"],
 };
 
 const englishRules: LanguageRules = {
@@ -59,6 +65,8 @@ const englishRules: LanguageRules = {
     casual: [[/\bdear sir or madam\b/giu, "Hi"], [/\bthank you very much\b/giu, "Thanks"]],
   },
   timeCorrections: false,
+  questionWords: ["what", "when", "where", "why", "who", "whom", "whose", "which", "how"],
+  statementPhrases: ["what i meant", "what matters", "how about that", "which means", "when in doubt", "who knows"],
 };
 
 const ruleGroups: Record<string, LanguageRules> = { de: germanRules, en: englishRules };
@@ -80,7 +88,7 @@ export function polishTranscript(input: string, tone: Tone, level: ProcessingLev
   text = applyDictionary(text, dictionary);
   text = text.replace(rules.enumeration, "\n• ");
   text = normalizeSpacing(text);
-  text = finishSentences(text);
+  text = finishSentences(text, level === "light" ? null : rules);
   return applyTone(text, tone, rules);
 }
 
@@ -150,12 +158,33 @@ function normalizeSpacing(text: string) {
   return text.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/[ \t]+([,.;:!?])/g, "$1").replace(/([,.;:!?])(?=\S)/g, (mark, _punctuation, offset: number, value: string) => (/\d/.test(value[offset - 1] ?? "") && /\d/.test(value[offset + 1])) || /[,.;:!?)\]"'»“”]/.test(value[offset + 1]) ? mark : `${mark} `).replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-function finishSentences(text: string) {
+/** Builds a case-insensitive pattern that matches one of the phrases at the start of a sentence. */
+function sentenceStart(phrases: string[]) {
+  // Unicode-aware boundary, because `\b` does not match next to umlauts.
+  return new RegExp(`^(?:${phrases.map((phrase) => phrase.split(/\s+/).map(escapeRegExp).join("\\s+")).join("|")})(?![\\p{L}\\p{N}_])`, "iu");
+}
+
+const questionPatterns = new Map<LanguageRules, { question: RegExp; statement: RegExp | null }>();
+
+/** Returns the compiled question and statement patterns of one rule group. The rule data is static, so each group compiles once. */
+function questionPatternsFor(rules: LanguageRules) {
+  let patterns = questionPatterns.get(rules);
+  if (!patterns) {
+    patterns = { question: sentenceStart(rules.questionWords), statement: rules.statementPhrases.length ? sentenceStart(rules.statementPhrases) : null };
+    questionPatterns.set(rules, patterns);
+  }
+  return patterns;
+}
+
+/** Adds the end mark to each sentence. `rules` is null at the light level, which disables the question rule. */
+function finishSentences(text: string, rules: LanguageRules | null) {
+  const { question, statement } = rules ? questionPatternsFor(rules) : { question: null, statement: null };
   const paragraphs = text.split(/\n{2,}/).map((paragraph) => {
     const sentences = paragraph.split(/(?<=[.!?])\s+|\n/).map((part) => {
       const value = part.trim(); if (!value) return "";
       const capped = value.replace(/^([a-zäöü])/u, (letter) => letter.toUpperCase());
-      return /[.!?:;—–-]$/.test(capped) || capped.startsWith("•") ? capped : `${capped}.`;
+      if (/[.!?:;—–-]$/.test(capped) || capped.startsWith("•")) return capped;
+      return question?.test(capped) && !statement?.test(capped) ? `${capped}?` : `${capped}.`;
     });
     return sentences.filter(Boolean).join("\n");
   });
