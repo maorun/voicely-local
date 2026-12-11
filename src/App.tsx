@@ -19,13 +19,14 @@ import {
 } from "./audio";
 import { createClipboardPaster } from "./clipboard";
 import { polishTranscript, type ProcessingLevel } from "./text";
-import { applyProfile, lookupProfile, sanitizeProfiles, type AppProfile } from "./appProfiles";
+import { applyProfile, lookupProfile, type AppProfile } from "./appProfiles";
 import AppProfilesSettings from "./AppProfilesSettings";
+import { useSettings } from "./hooks/useSettings";
+import type { RecordingMode, Settings, SilenceSeconds, TranslationLanguage } from "./settings";
 import {
   addTerm,
   commandRequest,
   dictationRequest,
-  normalizeTerms,
   removeTerm,
   suggestionsFor,
   WHISPER_PROMPT_MAX_CHARS,
@@ -57,7 +58,6 @@ import { benchmarkLines, type BenchmarkReport } from "./benchmark";
 import {
   applyLearnedRules,
   CorrectionRetainer,
-  DEFAULT_MEMORY_URL,
   memoryConfig,
   type CorrectionBaseline,
   type LearnedRule,
@@ -76,35 +76,7 @@ function emitDictationPhase(phase: DictationPhase) {
   void emit(DICTATION_PHASE_EVENT, payload);
 }
 
-type RecordingMode = "toggle" | "pushToTalk";
-type SilenceSeconds = 0 | 10 | 12 | 15 | 20;
-type TranslationLanguage = "en" | "de" | "fr" | "es";
-type CustomAppCommand = { phrase: string; appPath: string };
 type TranscriptionResponse = { text: string; language: string };
-type Settings = {
-  language: string;
-  tone: "neutral" | "professional" | "casual";
-  processing: ProcessingLevel;
-  dictionary: string;
-  shortcut: string;
-  recordingMode: RecordingMode;
-  commandShortcut: string;
-  commandMode: RecordingMode;
-  customAppCommands: CustomAppCommand[];
-  silenceSeconds: SilenceSeconds;
-  microphoneId: string;
-  audioProcessing: AudioProcessing;
-  translationLanguage: TranslationLanguage;
-  wifiOnlyDownloads: boolean;
-  autoPasteEnabled: boolean;
-  correctionMemoryEnabled: boolean;
-  correctionMemoryUrl: string;
-  preRollEnabled: boolean;
-  appProfiles: AppProfile[];
-  historyMaxEntries: number;
-  historyMaxAgeDays: number;
-  whisperVocabulary: string[];
-};
 type EngineStatus = { ready: boolean; message: string };
 type TextModel = {
   id: string;
@@ -126,31 +98,6 @@ type SystemStatus = {
   accessibilityGranted: boolean;
 };
 type NativeShortcutEvent = { shortcut: string; state: ShortcutState };
-const defaults: Settings = {
-  language: "de",
-  tone: "neutral",
-  processing: "standard",
-  dictionary: "",
-  shortcut: "CommandOrControl+Shift+Space",
-  recordingMode: "toggle",
-  commandShortcut: "CommandOrControl+Alt+Shift+Space",
-  commandMode: "pushToTalk",
-  customAppCommands: [],
-  silenceSeconds: 12,
-  microphoneId: "default",
-  audioProcessing: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
-  translationLanguage: "de",
-  wifiOnlyDownloads: true,
-  autoPasteEnabled: true,
-  correctionMemoryEnabled: false,
-  correctionMemoryUrl: DEFAULT_MEMORY_URL,
-  preRollEnabled: false,
-  appProfiles: [],
-  historyMaxEntries: 100,
-  historyMaxAgeDays: 0,
-  whisperVocabulary: [],
-};
-
 const pasteWithClipboardRestore = createClipboardPaster({
   readText,
   writeText,
@@ -158,19 +105,7 @@ const pasteWithClipboardRestore = createClipboardPaster({
 });
 
 export default function App() {
-  const [settings, setSettings] = useState<Settings>(() => {
-    const loaded = { ...defaults, ...JSON.parse(localStorage.getItem("voicely-settings") || "{}") };
-    // One-time migration: auto-paste changed from opt-in to opt-out by default.
-    // Existing local installs already have an explicit `false` persisted, so a
-    // plain default change wouldn't affect them without this forced override.
-    if (localStorage.getItem("voicely-autopaste-default-v2") !== "applied") {
-      loaded.autoPasteEnabled = true;
-      localStorage.setItem("voicely-autopaste-default-v2", "applied");
-    }
-    loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
-    loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);
-    return loaded;
-  });
+  const [settings, setSettings] = useSettings();
   const [raw, setRaw] = useState("");
   const [text, setText] = useState("");
   const [history, setHistory] = useState<DictationEntry[]>(() =>
@@ -298,7 +233,6 @@ export default function App() {
       .then(setAppVersion)
       .catch(() => setAppVersion("unbekannt"));
   }, []);
-  useEffect(() => localStorage.setItem("voicely-settings", JSON.stringify(settings)), [settings]);
   // Apply the retention limits when the user changes them, and keep the latest limits for the dictation callbacks.
   const retention = normalizeRetention({
     maxEntries: settings.historyMaxEntries,
