@@ -3,6 +3,7 @@ import {
   acceleratorFromKeyboardEvent,
   canonicalShortcut,
   replaceGlobalShortcut,
+  routeShortcutEvent,
   ShortcutRegistration,
   type GlobalShortcutApi,
   type ShortcutHandler,
@@ -148,5 +149,26 @@ describe("replaceGlobalShortcut", () => {
     expect(canonicalShortcut("CommandOrControl+Shift+D")).not.toBe(
       canonicalShortcut("alt+super+KeyS"),
     );
+  });
+});
+
+describe("routeShortcutEvent", () => {
+  it("routes an event to the matching shortcut", () => {
+    expect(routeShortcutEvent("Alt+Space", "Alt+Space", "Control+Shift+K")).toBe("dictation");
+    expect(routeShortcutEvent("Control+Shift+K", "Alt+Space", "Control+Shift+K")).toBe("command");
+  });
+
+  it("matches native and persisted accelerator forms", () => {
+    expect(routeShortcutEvent("alt+space", "Option+Space", null)).toBe("dictation");
+    expect(routeShortcutEvent("super+shift+keyk", null, "Command+Shift+K")).toBe("command");
+  });
+
+  it("gives the dictation shortcut priority when both shortcuts are equal", () => {
+    expect(routeShortcutEvent("Alt+Space", "Alt+Space", "Option+Space")).toBe("dictation");
+  });
+
+  it("ignores an event without an active matching shortcut", () => {
+    expect(routeShortcutEvent("Alt+Space", null, null)).toBeNull();
+    expect(routeShortcutEvent("Alt+X", "Alt+Space", "Control+Shift+K")).toBeNull();
   });
 });
