@@ -43,6 +43,30 @@ export function applyRetention(
   return fresh.slice(0, maxEntries);
 }
 
+// An empty or non-numeric draft field keeps the previous value.
+export function parseRetentionDraft(
+  draft: { entries: string; days: string },
+  previous: HistoryRetention,
+): HistoryRetention {
+  const draftNumber = (value: string, fallback: number) => {
+    const number = Number(value);
+    return value.trim() === "" || !Number.isFinite(number) ? fallback : number;
+  };
+  return normalizeRetention({
+    maxEntries: draftNumber(draft.entries, previous.maxEntries),
+    maxAgeDays: draftNumber(draft.days, previous.maxAgeDays),
+  });
+}
+
+// Count the entries that the given limits delete.
+export function countRemovedByRetention(
+  entries: DictationEntry[],
+  retention: Partial<HistoryRetention>,
+  now: number = Date.now(),
+): number {
+  return entries.length - applyRetention(entries, retention, now).length;
+}
+
 export function loadHistory(
   retention: Partial<HistoryRetention> = DEFAULT_RETENTION,
   now: number = Date.now(),
