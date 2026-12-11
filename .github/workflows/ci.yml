@@ -26,6 +26,10 @@ jobs:
       # CI only checks that the code compiles and links. Debug info makes the
       # worker link step slow and the Cargo cache large.
       CARGO_PROFILE_DEV_DEBUG: 0
+      # The runner image has Homebrew openssl@4. CMake finds it, but the
+      # OpenSSL::SSL target of llama.cpp (cpp-httplib) is missing. The workers
+      # need no HTTPS client, so llama-cpp-sys-2 builds without OpenSSL.
+      CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: "ON"
 
     steps:
       - name: Check out source
