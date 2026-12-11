@@ -7,7 +7,6 @@ import {
   enable as enableAutostart,
   isEnabled as isAutostartEnabled,
 } from "@tauri-apps/plugin-autostart";
-import { isRegistered, register, unregister } from "@tauri-apps/plugin-global-shortcut";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   openCapture,
@@ -22,6 +21,7 @@ import { polishTranscript, type ProcessingLevel } from "./text";
 import { applyProfile, lookupProfile, type AppProfile } from "./appProfiles";
 import AppProfilesSettings from "./AppProfilesSettings";
 import { useHistory } from "./hooks/useHistory";
+import { useShortcutRegistrations } from "./hooks/useShortcutRegistrations";
 import { useSettings } from "./hooks/useSettings";
 import type { RecordingMode, Settings, SilenceSeconds, TranslationLanguage } from "./settings";
 import {
@@ -35,13 +35,7 @@ import {
 import DictionaryEditor from "./DictionaryEditor";
 import Onboarding from "./Onboarding";
 import VoiceCommandsSettings from "./VoiceCommandsSettings";
-import {
-  acceleratorFromKeyboardEvent,
-  canonicalShortcut,
-  ShortcutRegistration,
-  type GlobalShortcutApi,
-  type ShortcutState,
-} from "./shortcuts";
+import { acceleratorFromKeyboardEvent, type ShortcutState } from "./shortcuts";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
 import { whisperActionPresentation, type WhisperAction } from "./whisperModels";
@@ -88,7 +82,6 @@ type SystemStatus = {
   activeModelReady: boolean;
   accessibilityGranted: boolean;
 };
-type NativeShortcutEvent = { shortcut: string; state: ShortcutState };
 const pasteWithClipboardRestore = createClipboardPaster({
   readText,
   writeText,
@@ -114,7 +107,6 @@ export default function App() {
   const [rewriting, setRewriting] = useState(false);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("Integrierte Sprach-Engine wird geprüft …");
-  const [shortcut, setShortcut] = useState(false);
   const [diagnosticLog, setDiagnosticLog] = useState("");
   const [benchmarking, setBenchmarking] = useState(false);
   const [benchmarkMessage, setBenchmarkMessage] = useState("");
@@ -143,7 +135,6 @@ export default function App() {
   const [microphonePermission, setMicrophonePermission] = useState<PermissionState | "unsupported">(
     "prompt",
   );
-  const [commandShortcut, setCommandShortcut] = useState(false);
   const [recordingCommand, setRecordingCommand] = useState(false);
   const [capturingCommandShortcut, setCapturingCommandShortcut] = useState(false);
   const [commandShortcutDraft, setCommandShortcutDraft] = useState(settings.commandShortcut);
@@ -218,8 +209,8 @@ export default function App() {
   const cancelRef = useRef<() => void>(() => undefined);
   const dictationRunRef = useRef<DictationRun | null>(null);
   const rewriteCancelledRef = useRef(false);
-  const shortcutActionRef = useRef<(state: "Pressed" | "Released") => void>(() => undefined);
-  const commandShortcutActionRef = useRef<(state: "Pressed" | "Released") => void>(() => undefined);
+  const shortcutActionRef = useRef<(state: ShortcutState) => void>(() => undefined);
+  const commandShortcutActionRef = useRef<(state: ShortcutState) => void>(() => undefined);
   useEffect(() => {
     void getVersion()
       .then(setAppVersion)
@@ -330,74 +321,21 @@ export default function App() {
       ),
     );
   }, []);
-  const shortcutApi: GlobalShortcutApi = {
-    isRegistered,
-    register: (accelerator) => register(accelerator, () => undefined),
-    unregister,
-  };
-  const shortcutRegistrationRef = useRef<ShortcutRegistration | null>(null);
-  const commandShortcutRegistrationRef = useRef<ShortcutRegistration | null>(null);
-  if (!shortcutRegistrationRef.current)
-    shortcutRegistrationRef.current = new ShortcutRegistration(shortcutApi);
-  if (!commandShortcutRegistrationRef.current)
-    commandShortcutRegistrationRef.current = new ShortcutRegistration(shortcutApi);
-  const shortcutRegistration = shortcutRegistrationRef.current;
-  const commandShortcutRegistration = commandShortcutRegistrationRef.current;
-
-  useEffect(() => {
-    return disposeWhenUnmounted(
-      listen<NativeShortcutEvent>("global-shortcut", (event) => {
-        const triggered = canonicalShortcut(event.payload.shortcut);
-        const recordingShortcut = shortcutRegistration.active;
-        const commandShortcut = commandShortcutRegistration.active;
-        if (recordingShortcut && triggered === canonicalShortcut(recordingShortcut))
-          shortcutActionRef.current(event.payload.state);
-        else if (commandShortcut && triggered === canonicalShortcut(commandShortcut))
-          commandShortcutActionRef.current(event.payload.state);
-      }),
-    );
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    const savedShortcut = settings.shortcut;
-    void shortcutRegistration
-      .set(savedShortcut, (event) => shortcutActionRef.current(event.state))
-      .then(() => {
-        if (cancelled) return;
-        setShortcut(true);
-        setStatus(`Shortcut aktiv: ${savedShortcut}`);
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setShortcut(false);
-          setStatus(`Gespeicherter Shortcut konnte nicht aktiviert werden: ${String(error)}`);
-        }
-      });
-    return () => {
-      cancelled = true;
-      void shortcutRegistration.clear();
-    };
-  }, [ready]);
-
-  useEffect(() => {
-    if (!ready || !settings.commandShortcut) return;
-    let cancelled = false;
-    const savedShortcut = settings.commandShortcut;
-    void commandShortcutRegistration
-      .set(savedShortcut, (event) => commandShortcutActionRef.current(event.state))
-      .then(() => {
-        if (!cancelled) setCommandShortcut(true);
-      })
-      .catch(() => {
-        if (!cancelled) setCommandShortcut(false);
-      });
-    return () => {
-      cancelled = true;
-      void commandShortcutRegistration.clear();
-    };
-  }, [ready]);
+  const {
+    shortcut,
+    setShortcut,
+    commandShortcut,
+    setCommandShortcut,
+    shortcutRegistration,
+    commandShortcutRegistration,
+  } = useShortcutRegistrations({
+    ready,
+    shortcut: settings.shortcut,
+    commandShortcut: settings.commandShortcut,
+    shortcutActionRef,
+    commandShortcutActionRef,
+    setStatus,
+  });
 
   const stop = useCallback(async () => {
     // Claim the recorder synchronously so repeated silence, release, or toggle events cannot finish and transcribe it twice.

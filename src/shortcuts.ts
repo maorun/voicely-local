@@ -87,6 +87,20 @@ export function canonicalShortcut(shortcut: string): string {
     .join("+");
 }
 
+export type ShortcutTarget = "dictation" | "command";
+
+/** Decides which active shortcut a native `global-shortcut` event belongs to. */
+export function routeShortcutEvent(
+  triggered: string,
+  dictationShortcut: string | null,
+  commandShortcut: string | null,
+): ShortcutTarget | null {
+  const canonical = canonicalShortcut(triggered);
+  if (dictationShortcut && canonical === canonicalShortcut(dictationShortcut)) return "dictation";
+  if (commandShortcut && canonical === canonicalShortcut(commandShortcut)) return "command";
+  return null;
+}
+
 export type GlobalShortcutApi = {
   isRegistered: (shortcut: string) => Promise<boolean>;
   register: (shortcut: string, handler: ShortcutHandler) => Promise<void>;
