@@ -1,8 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildRecording, containsSpeech, openCapture, PreRollBuffer, PRE_ROLL_SAMPLES, SAMPLE_RATE } from "./audio";
+import {
+  buildRecording,
+  containsSpeech,
+  openCapture,
+  PreRollBuffer,
+  PRE_ROLL_SAMPLES,
+  SAMPLE_RATE,
+} from "./audio";
 
-const frames = (seconds: number, value: number, frameSize = 4_000) => Array.from({ length: Math.ceil((seconds * SAMPLE_RATE) / frameSize) }, () => new Float32Array(frameSize).fill(value));
-const wavDataBytes = (wavBase64: string) => { const bytes = Uint8Array.from(atob(wavBase64), (char) => char.charCodeAt(0)); return new DataView(bytes.buffer).getUint32(40, true); };
+const frames = (seconds: number, value: number, frameSize = 4_000) =>
+  Array.from({ length: Math.ceil((seconds * SAMPLE_RATE) / frameSize) }, () =>
+    new Float32Array(frameSize).fill(value),
+  );
+const wavDataBytes = (wavBase64: string) => {
+  const bytes = Uint8Array.from(atob(wavBase64), (char) => char.charCodeAt(0));
+  return new DataView(bytes.buffer).getUint32(40, true);
+};
 
 describe("PreRollBuffer", () => {
   it("setzt 1 Sekunde Vorlauf vor 2 Sekunden Aufnahme und ergibt eine WAV für 3 Sekunden", () => {
@@ -20,7 +33,9 @@ describe("PreRollBuffer", () => {
     const buffer = new PreRollBuffer();
     for (const frame of frames(1, 0.25)) buffer.push(frame);
     const result = buildRecording(buffer.take(), frames(1, -0.5));
-    const view = new DataView(Uint8Array.from(atob(result.wavBase64), (char) => char.charCodeAt(0)).buffer);
+    const view = new DataView(
+      Uint8Array.from(atob(result.wavBase64), (char) => char.charCodeAt(0)).buffer,
+    );
 
     expect(view.getInt16(44, true)).toBeGreaterThan(0);
     expect(view.getInt16(44 + PRE_ROLL_SAMPLES * 2, true)).toBeLessThan(0);
@@ -67,27 +82,55 @@ describe("PreRollBuffer", () => {
 });
 
 function stubAudio() {
-  const track = { readyState: "live", stop: vi.fn(() => { track.readyState = "ended"; }) };
-  const processor = { onaudioprocess: null as ((event: unknown) => void) | null, connect: vi.fn(), disconnect: vi.fn() };
+  const track = {
+    readyState: "live",
+    stop: vi.fn(() => {
+      track.readyState = "ended";
+    }),
+  };
+  const processor = {
+    onaudioprocess: null as ((event: unknown) => void) | null,
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+  };
   const context = {
-    state: "running", destination: {}, resume: vi.fn(async () => undefined),
-    close: vi.fn(async () => { context.state = "closed"; }),
+    state: "running",
+    destination: {},
+    resume: vi.fn(async () => undefined),
+    close: vi.fn(async () => {
+      context.state = "closed";
+    }),
     createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
     createScriptProcessor: () => processor,
   };
-  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) } });
-  vi.stubGlobal("AudioContext", vi.fn(function () { return context; }));
-  const feed = (value: number, count = 1, size = 4_000) => { for (let i = 0; i < count; i += 1) processor.onaudioprocess!({ inputBuffer: { getChannelData: () => new Float32Array(size).fill(value) } }); };
+  vi.stubGlobal("navigator", {
+    mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) },
+  });
+  vi.stubGlobal(
+    "AudioContext",
+    vi.fn(function () {
+      return context;
+    }),
+  );
+  const feed = (value: number, count = 1, size = 4_000) => {
+    for (let i = 0; i < count; i += 1)
+      processor.onaudioprocess!({
+        inputBuffer: { getChannelData: () => new Float32Array(size).fill(value) },
+      });
+  };
   return { context, track, feed };
 }
 
 describe("openCapture", () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it("stellt den Leerlauf-Puffer beim Start vor die Aufnahme und meldet Zustand und Pegel erst danach", async () => {
     const { feed, track } = stubAudio();
     const capture = await openCapture("default", undefined, PRE_ROLL_SAMPLES);
-    const onState = vi.fn(); const onLevel = vi.fn();
+    const onState = vi.fn();
+    const onLevel = vi.fn();
     feed(0.25, 4);
     const recording = capture.begin(onState, onLevel);
     expect(onState).toHaveBeenCalledWith(true);
@@ -124,7 +167,8 @@ describe("openCapture", () => {
     const capture = await openCapture("default", undefined, PRE_ROLL_SAMPLES);
     feed(0.25, 4);
 
-    await capture.close(); await capture.close();
+    await capture.close();
+    await capture.close();
 
     expect(context.close).toHaveBeenCalledTimes(1);
     expect(() => capture.begin(vi.fn())).toThrow();
@@ -204,14 +248,17 @@ describe("containsSpeech", () => {
   });
 
   it("ignoriert einen sehr kurzen Knackser", () => {
-    const samples = new Float32Array(2 * SAMPLE_RATE); samples.fill(0.5, 0, 800);
+    const samples = new Float32Array(2 * SAMPLE_RATE);
+    samples.fill(0.5, 0, 800);
     expect(containsSpeech(samples)).toBe(false);
   });
 
   it("verlangt mindestens zwei laute 100-ms-Fenster", () => {
     const window = SAMPLE_RATE / 10;
-    const one = new Float32Array(2 * SAMPLE_RATE); one.fill(0.2, 0, window);
-    const two = new Float32Array(2 * SAMPLE_RATE); two.fill(0.2, 0, 2 * window);
+    const one = new Float32Array(2 * SAMPLE_RATE);
+    one.fill(0.2, 0, window);
+    const two = new Float32Array(2 * SAMPLE_RATE);
+    two.fill(0.2, 0, 2 * window);
     expect(containsSpeech(one)).toBe(false);
     expect(containsSpeech(two)).toBe(true);
   });
@@ -223,7 +270,8 @@ describe("containsSpeech", () => {
 
   it("ignoriert ein unvollständiges letztes Fenster", () => {
     const window = SAMPLE_RATE / 10;
-    const samples = new Float32Array(2 * window - 1); samples.fill(0.2);
+    const samples = new Float32Array(2 * window - 1);
+    samples.fill(0.2);
     expect(containsSpeech(samples)).toBe(false);
   });
 });

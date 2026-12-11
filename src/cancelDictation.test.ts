@@ -3,8 +3,12 @@ import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "./cance
 
 describe("cancel target", () => {
   it("picks the running stage in a fixed order", () => {
-    expect(cancelTarget({ recording: true, processing: false, rewriting: false })).toBe("recording");
-    expect(cancelTarget({ recording: false, processing: true, rewriting: false })).toBe("processing");
+    expect(cancelTarget({ recording: true, processing: false, rewriting: false })).toBe(
+      "recording",
+    );
+    expect(cancelTarget({ recording: false, processing: true, rewriting: false })).toBe(
+      "processing",
+    );
     expect(cancelTarget({ recording: false, processing: false, rewriting: true })).toBe("rewrite");
     expect(cancelTarget({ recording: true, processing: true, rewriting: true })).toBe("recording");
   });
@@ -26,12 +30,21 @@ describe("cancel key", () => {
 describe("rewrite outcome", () => {
   it("keeps the text before the rewrite after a cancel, even when the rewrite delivered a result", () => {
     expect(rewriteOutcome({ cancelled: true, source: "alt", rewritten: "neu" }).text).toBe("alt");
-    expect(rewriteOutcome({ cancelled: true, source: "alt", error: "abgebrochen" })).toEqual({ text: "alt", status: "Umformulierung abgebrochen — der Text bleibt unverändert" });
+    expect(rewriteOutcome({ cancelled: true, source: "alt", error: "abgebrochen" })).toEqual({
+      text: "alt",
+      status: "Umformulierung abgebrochen — der Text bleibt unverändert",
+    });
   });
 
   it("restores the source after an error and uses the result after a success", () => {
-    expect(rewriteOutcome({ cancelled: false, source: "alt", error: "Fehler" })).toEqual({ text: "alt", status: "Fehler" });
-    expect(rewriteOutcome({ cancelled: false, source: "alt", rewritten: "neu" })).toEqual({ text: "neu", status: "Text lokal umformuliert" });
+    expect(rewriteOutcome({ cancelled: false, source: "alt", error: "Fehler" })).toEqual({
+      text: "alt",
+      status: "Fehler",
+    });
+    expect(rewriteOutcome({ cancelled: false, source: "alt", rewritten: "neu" })).toEqual({
+      text: "neu",
+      status: "Text lokal umformuliert",
+    });
   });
 });
 
@@ -58,7 +71,10 @@ describe("dictation run", () => {
   });
 
   it("refuses the commit after a cancel", async () => {
-    const run = new DictationRun(() => Promise.resolve(), () => "t1");
+    const run = new DictationRun(
+      () => Promise.resolve(),
+      () => "t1",
+    );
     await run.cancel();
     expect(run.commit()).toBe(false);
   });
@@ -74,7 +90,10 @@ describe("dictation run", () => {
   });
 
   it("ignores a failed native cancel", async () => {
-    const run = new DictationRun(() => Promise.reject(new Error("worker gone")), () => "t1");
+    const run = new DictationRun(
+      () => Promise.reject(new Error("worker gone")),
+      () => "t1",
+    );
     run.begin("cancel_local_transcription");
     await expect(run.cancel()).resolves.toBeUndefined();
     expect(run.cancelled).toBe(true);

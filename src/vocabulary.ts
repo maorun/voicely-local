@@ -43,9 +43,15 @@ export type TermChange = { terms: string[]; message: string };
 /** Adds one approved term. `message` is empty on success and explains the refusal otherwise. */
 export function addTerm(terms: string[], raw: string): TermChange {
   const term = normalizeTerm(raw);
-  if (!term) return { terms, message: `Der Begriff ist leer, enthält keine Buchstaben oder ist länger als ${MAX_TERM_CHARS} Zeichen.` };
-  if (terms.some((known) => sameTerm(known, term))) return { terms, message: "Der Begriff ist schon freigegeben." };
-  if (terms.length >= MAX_APPROVED_TERMS) return { terms, message: `Es sind höchstens ${MAX_APPROVED_TERMS} Begriffe möglich.` };
+  if (!term)
+    return {
+      terms,
+      message: `Der Begriff ist leer, enthält keine Buchstaben oder ist länger als ${MAX_TERM_CHARS} Zeichen.`,
+    };
+  if (terms.some((known) => sameTerm(known, term)))
+    return { terms, message: "Der Begriff ist schon freigegeben." };
+  if (terms.length >= MAX_APPROVED_TERMS)
+    return { terms, message: `Es sind höchstens ${MAX_APPROVED_TERMS} Begriffe möglich.` };
   return { terms: [...terms, term], message: "" };
 }
 
@@ -59,7 +65,11 @@ export function dictionaryVocabulary(dictionary: string): string[] {
 }
 
 /** Keeps the suggestions that are new: not approved yet and not already written in the dictionary. */
-export function suggestionsFor(candidates: string[], approved: string[], dictionary: string): string[] {
+export function suggestionsFor(
+  candidates: string[],
+  approved: string[],
+  dictionary: string,
+): string[] {
   const known = [...approved, ...dictionaryVocabulary(dictionary)];
   return uniqueTerms(candidates).filter((term) => !known.some((entry) => sameTerm(entry, term)));
 }
@@ -69,14 +79,19 @@ export function suggestionsFor(candidates: string[], approved: string[], diction
  * first term that would pass `maxChars`, so it never cuts a term in half and the order decides the priority.
  * Returns "" when there is nothing to send.
  */
-export function buildWhisperPrompt(dictionary: string, approved: string[], maxChars = WHISPER_PROMPT_MAX_CHARS): string {
+export function buildWhisperPrompt(
+  dictionary: string,
+  approved: string[],
+  maxChars = WHISPER_PROMPT_MAX_CHARS,
+): string {
   const terms = uniqueTerms([...dictionaryVocabulary(dictionary), ...approved]);
   const included: string[] = [];
   let length = 0;
   for (const term of terms) {
     const added = length + [...term].length + (included.length ? 2 : 0);
     if (added > maxChars) break;
-    included.push(term); length = added;
+    included.push(term);
+    length = added;
   }
   return included.join(", ");
 }
@@ -85,7 +100,12 @@ export function buildWhisperPrompt(dictionary: string, approved: string[], maxCh
 export type TranscriptionRequest = { wavBase64: string; language: string; prompt?: string };
 
 /** Builds the dictation request. It carries the vocabulary prompt when there is one. */
-export function dictationRequest(wavBase64: string, language: string, dictionary: string, approved: string[]): TranscriptionRequest {
+export function dictationRequest(
+  wavBase64: string,
+  language: string,
+  dictionary: string,
+  approved: string[],
+): TranscriptionRequest {
   const prompt = buildWhisperPrompt(dictionary, approved);
   return prompt ? { wavBase64, language, prompt } : { wavBase64, language };
 }

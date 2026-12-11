@@ -38,11 +38,13 @@ describe("whisperActionPresentation", () => {
   it("lässt andere Modelle während einer Aktion unverändert beschriftet", () => {
     const action: WhisperAction = { modelId: "whisper-medium", kind: "activate" };
 
-    expect(whisperActionPresentation("whisper-base", "Whisper Base", false, false, action)).toEqual({
-      acting: false,
-      downloading: false,
-      buttonLabel: "Herunterladen",
-      statusMessage: null,
-    });
+    expect(whisperActionPresentation("whisper-base", "Whisper Base", false, false, action)).toEqual(
+      {
+        acting: false,
+        downloading: false,
+        buttonLabel: "Herunterladen",
+        statusMessage: null,
+      },
+    );
   });
 });

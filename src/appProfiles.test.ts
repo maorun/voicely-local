@@ -1,8 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyProfile, findProfile, lookupProfile, removeProfile, sanitizeProfiles, saveProfile, MAX_PROFILES, type AppProfile } from "./appProfiles";
+import {
+  applyProfile,
+  findProfile,
+  lookupProfile,
+  removeProfile,
+  sanitizeProfiles,
+  saveProfile,
+  MAX_PROFILES,
+  type AppProfile,
+} from "./appProfiles";
 import { polishTranscript } from "./text";
 
-const mail: AppProfile = { app: "Mail", tone: "professional", processing: "strong", language: "en" };
+const mail: AppProfile = {
+  app: "Mail",
+  tone: "professional",
+  processing: "strong",
+  language: "en",
+};
 const defaults = { tone: "neutral", processing: "standard", language: "de" } as const;
 
 describe("app profiles", () => {
@@ -35,7 +49,15 @@ describe("app profiles", () => {
   });
 
   it("drops invalid and duplicate profiles when it reads persisted data", () => {
-    const loaded = sanitizeProfiles([mail, { ...mail, app: "mail", tone: "casual" }, { app: "", tone: "neutral", processing: "light", language: "de" }, { ...mail, app: "Notes", tone: "loud" }, { ...mail, app: "Pages", language: "xx" }, "text", null]);
+    const loaded = sanitizeProfiles([
+      mail,
+      { ...mail, app: "mail", tone: "casual" },
+      { app: "", tone: "neutral", processing: "light", language: "de" },
+      { ...mail, app: "Notes", tone: "loud" },
+      { ...mail, app: "Pages", language: "xx" },
+      "text",
+      null,
+    ]);
     expect(loaded).toEqual([mail]);
     expect(sanitizeProfiles("nope")).toEqual([]);
     expect(sanitizeProfiles(undefined)).toEqual([]);
@@ -43,8 +65,13 @@ describe("app profiles", () => {
 
   it("keeps the order of valid profiles and caps the persisted list", () => {
     const names = ["Slack", "Mail", "Notes"];
-    expect(sanitizeProfiles(names.map((app) => ({ ...mail, app }))).map((profile) => profile.app)).toEqual(names);
-    const many = Array.from({ length: MAX_PROFILES + 10 }, (_, index) => ({ ...mail, app: `App ${index}` }));
+    expect(
+      sanitizeProfiles(names.map((app) => ({ ...mail, app }))).map((profile) => profile.app),
+    ).toEqual(names);
+    const many = Array.from({ length: MAX_PROFILES + 10 }, (_, index) => ({
+      ...mail,
+      app: `App ${index}`,
+    }));
     const loaded = sanitizeProfiles(many);
     expect(loaded).toHaveLength(MAX_PROFILES);
     expect(loaded[0].app).toBe("App 0");
@@ -67,7 +94,8 @@ describe("app profiles", () => {
 
   it("limits the number of profiles", () => {
     let profiles: AppProfile[] = [];
-    for (let index = 0; index < MAX_PROFILES; index += 1) profiles = saveProfile(profiles, { ...mail, app: `App ${index}` }).profiles;
+    for (let index = 0; index < MAX_PROFILES; index += 1)
+      profiles = saveProfile(profiles, { ...mail, app: `App ${index}` }).profiles;
     const result = saveProfile(profiles, { ...mail, app: "One more" });
     expect(result.error).toBeTruthy();
     expect(result.profiles).toHaveLength(MAX_PROFILES);
@@ -86,16 +114,24 @@ describe("app profiles", () => {
     });
 
     it("maps a failing lookup to the defaults", async () => {
-      await expect(lookupProfile(() => Promise.reject(new Error("denied")), [mail])).resolves.toBeNull();
+      await expect(
+        lookupProfile(() => Promise.reject(new Error("denied")), [mail]),
+      ).resolves.toBeNull();
     });
 
     it("maps a slow lookup to the defaults after the timeout", async () => {
       vi.useFakeTimers();
       try {
-        const pending = lookupProfile(() => new Promise<string | null>(() => undefined), [mail], 1500);
+        const pending = lookupProfile(
+          () => new Promise<string | null>(() => undefined),
+          [mail],
+          1500,
+        );
         await vi.advanceTimersByTimeAsync(1500);
         await expect(pending).resolves.toBeNull();
-      } finally { vi.useRealTimers(); }
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

@@ -19,14 +19,27 @@ export function cancelTarget(state: CancelState): CancelTarget | null {
 }
 
 /** Decides the editor text and the status after a rewrite request ended. A cancelled rewrite always keeps the source text. */
-export function rewriteOutcome(input: { cancelled: boolean; source: string; rewritten?: string; error?: string }): { text: string; status: string } {
-  if (input.cancelled) return { text: input.source, status: "Umformulierung abgebrochen — der Text bleibt unverändert" };
+export function rewriteOutcome(input: {
+  cancelled: boolean;
+  source: string;
+  rewritten?: string;
+  error?: string;
+}): { text: string; status: string } {
+  if (input.cancelled)
+    return {
+      text: input.source,
+      status: "Umformulierung abgebrochen — der Text bleibt unverändert",
+    };
   if (input.error !== undefined) return { text: input.source, status: input.error };
   return { text: input.rewritten ?? input.source, status: "Text lokal umformuliert" };
 }
 
 /** An Escape that another handler already used, for example the shortcut recorder, must not cancel. */
-export function isCancelKey(event: { key: string; defaultPrevented?: boolean; isComposing?: boolean }): boolean {
+export function isCancelKey(event: {
+  key: string;
+  defaultPrevented?: boolean;
+  isComposing?: boolean;
+}): boolean {
   return event.key === "Escape" && !event.defaultPrevented && !event.isComposing;
 }
 
@@ -40,7 +53,10 @@ export class DictationRun {
   private committed = false;
   private readonly active = new Map<string, CancelCommand>();
 
-  constructor(private readonly cancelNative: (command: CancelCommand, requestId: string) => Promise<unknown>, private readonly newId: () => string = () => crypto.randomUUID()) {}
+  constructor(
+    private readonly cancelNative: (command: CancelCommand, requestId: string) => Promise<unknown>,
+    private readonly newId: () => string = () => crypto.randomUUID(),
+  ) {}
 
   /** Registers a native request and returns its request ID. */
   begin(command: CancelCommand): string {
@@ -69,6 +85,8 @@ export class DictationRun {
     if (this.committed) return;
     this.cancelled = true;
     const requests = [...this.active];
-    await Promise.all(requests.map(([id, command]) => this.cancelNative(command, id).catch(() => undefined)));
+    await Promise.all(
+      requests.map(([id, command]) => this.cancelNative(command, id).catch(() => undefined)),
+    );
   }
 }

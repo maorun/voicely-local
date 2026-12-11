@@ -66,6 +66,9 @@ jobs:
       - name: Prepare Whisper Small model
         run: npm run prepare:models
 
+      - name: Check frontend formatting
+        run: npm run format:check
+
       - name: Check frontend
         run: npm run build
 

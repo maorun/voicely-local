@@ -6,5 +6,5 @@ import "./styles.css";
 
 const isOverlay = new URLSearchParams(window.location.search).has("overlay");
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>{isOverlay ? <DictationOverlay /> : <App />}</StrictMode>
+  <StrictMode>{isOverlay ? <DictationOverlay /> : <App />}</StrictMode>,
 );

@@ -22,51 +22,147 @@ type LanguageRules = {
 };
 
 const germanPunctuation: Array<[RegExp, string]> = [
-  [/\s+komma(?![\p{L}\p{N}])[ \t]*/giu, ", "], [/\s+punkt(?![\p{L}\p{N}])[ \t]*/giu, ". "], [/\s+doppelpunkt(?![\p{L}\p{N}])[ \t]*/giu, ": "],
-  [/\s+semikolon(?![\p{L}\p{N}])[ \t]*/giu, "; "], [/\s+strichpunkt(?![\p{L}\p{N}])[ \t]*/giu, "; "],
-  [/\s+ausrufezeichen(?![\p{L}\p{N}])[ \t]*/giu, "! "], [/\s+fragezeichen(?![\p{L}\p{N}])[ \t]*/giu, "? "],
-  [/\s+gedankenstrich(?![\p{L}\p{N}])[ \t]*/giu, " — "], [/\s+bindestrich(?![\p{L}\p{N}])[ \t]*/giu, "-"],
-  [/\s+neuer absatz(?![\p{L}\p{N}])\s*/giu, "\n\n"], [/\s+absatz(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+komma(?![\p{L}\p{N}])[ \t]*/giu, ", "],
+  [/\s+punkt(?![\p{L}\p{N}])[ \t]*/giu, ". "],
+  [/\s+doppelpunkt(?![\p{L}\p{N}])[ \t]*/giu, ": "],
+  [/\s+semikolon(?![\p{L}\p{N}])[ \t]*/giu, "; "],
+  [/\s+strichpunkt(?![\p{L}\p{N}])[ \t]*/giu, "; "],
+  [/\s+ausrufezeichen(?![\p{L}\p{N}])[ \t]*/giu, "! "],
+  [/\s+fragezeichen(?![\p{L}\p{N}])[ \t]*/giu, "? "],
+  [/\s+gedankenstrich(?![\p{L}\p{N}])[ \t]*/giu, " — "],
+  [/\s+bindestrich(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/\s+neuer absatz(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+absatz(?![\p{L}\p{N}])\s*/giu, "\n\n"],
   [/\s+neue zeile(?![\p{L}\p{N}])\s*/giu, "\n"],
 ];
 
 const englishPunctuation: Array<[RegExp, string]> = [
-  [/\s+comma(?![\p{L}\p{N}])[ \t]*/giu, ", "], [/\s+(?:period|full stop)(?![\p{L}\p{N}])[ \t]*/giu, ". "], [/\s+colon(?![\p{L}\p{N}])[ \t]*/giu, ": "],
+  [/\s+comma(?![\p{L}\p{N}])[ \t]*/giu, ", "],
+  [/\s+(?:period|full stop)(?![\p{L}\p{N}])[ \t]*/giu, ". "],
+  [/\s+colon(?![\p{L}\p{N}])[ \t]*/giu, ": "],
   [/\s+semicolon(?![\p{L}\p{N}])[ \t]*/giu, "; "],
-  [/\s+(?:exclamation mark|exclamation point)(?![\p{L}\p{N}])[ \t]*/giu, "! "], [/\s+question mark(?![\p{L}\p{N}])[ \t]*/giu, "? "],
-  [/\s+dash(?![\p{L}\p{N}])[ \t]*/giu, " — "], [/\s+hyphen(?![\p{L}\p{N}])[ \t]*/giu, "-"],
-  [/\s+new paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"], [/\s+paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+(?:exclamation mark|exclamation point)(?![\p{L}\p{N}])[ \t]*/giu, "! "],
+  [/\s+question mark(?![\p{L}\p{N}])[ \t]*/giu, "? "],
+  [/\s+dash(?![\p{L}\p{N}])[ \t]*/giu, " — "],
+  [/\s+hyphen(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/\s+new paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"],
   [/\s+new line(?![\p{L}\p{N}])\s*/giu, "\n"],
 ];
 
 const germanRules: LanguageRules = {
   punctuation: germanPunctuation,
-  fillers: ["äh", "ähm", "eh", "hm", "mhm", "äh also", "also äh", "sozusagen", "quasi", "im prinzip", "eigentlich", "halt"],
+  fillers: [
+    "äh",
+    "ähm",
+    "eh",
+    "hm",
+    "mhm",
+    "äh also",
+    "also äh",
+    "sozusagen",
+    "quasi",
+    "im prinzip",
+    "eigentlich",
+    "halt",
+  ],
   strongOnlyFillers: ["also", "im prinzip"],
   falseStart: /\b(?:nein|korrektur),\s+/giu,
-  enumeration: /\b(?:erstens|zweitens|drittens|viertens|fünftens|sechstens|siebtens|achtens|neuntens|zehntens)\b\s*[:,]?\s*/giu,
+  enumeration:
+    /\b(?:erstens|zweitens|drittens|viertens|fünftens|sechstens|siebtens|achtens|neuntens|zehntens)\b\s*[:,]?\s*/giu,
   tone: {
-    professional: [[/\bhi\b/giu, "Guten Tag"], [/\bdanke dir\b/giu, "Vielen Dank"]],
-    casual: [[/\bguten tag\b/giu, "Hallo"], [/\bvielen dank\b/giu, "Danke"]],
+    professional: [
+      [/\bhi\b/giu, "Guten Tag"],
+      [/\bdanke dir\b/giu, "Vielen Dank"],
+    ],
+    casual: [
+      [/\bguten tag\b/giu, "Hallo"],
+      [/\bvielen dank\b/giu, "Danke"],
+    ],
   },
   timeCorrections: true,
-  questionWords: ["wer", "wen", "wem", "wessen", "was", "wann", "wo", "woher", "wohin", "warum", "weshalb", "wieso", "weswegen", "wie", "welche", "welcher", "welches", "welchen", "welchem", "womit", "wofür", "wozu", "wodurch", "woran", "worauf", "worüber", "wovon"],
-  statementPhrases: ["wie gesagt", "wie besprochen", "wie erwähnt", "wie vereinbart", "wie gewohnt", "wie immer", "wie folgt", "wie schon gesagt", "was mich betrifft", "was das betrifft", "was ich meine", "wo wir gerade dabei sind"],
+  questionWords: [
+    "wer",
+    "wen",
+    "wem",
+    "wessen",
+    "was",
+    "wann",
+    "wo",
+    "woher",
+    "wohin",
+    "warum",
+    "weshalb",
+    "wieso",
+    "weswegen",
+    "wie",
+    "welche",
+    "welcher",
+    "welches",
+    "welchen",
+    "welchem",
+    "womit",
+    "wofür",
+    "wozu",
+    "wodurch",
+    "woran",
+    "worauf",
+    "worüber",
+    "wovon",
+  ],
+  statementPhrases: [
+    "wie gesagt",
+    "wie besprochen",
+    "wie erwähnt",
+    "wie vereinbart",
+    "wie gewohnt",
+    "wie immer",
+    "wie folgt",
+    "wie schon gesagt",
+    "was mich betrifft",
+    "was das betrifft",
+    "was ich meine",
+    "wo wir gerade dabei sind",
+  ],
 };
 
 const englishRules: LanguageRules = {
   punctuation: englishPunctuation,
-  fillers: ["um", "uh", "you know", "like", "basically", "actually", "sort of", "kind of", "i mean"],
+  fillers: [
+    "um",
+    "uh",
+    "you know",
+    "like",
+    "basically",
+    "actually",
+    "sort of",
+    "kind of",
+    "i mean",
+  ],
   strongOnlyFillers: ["like", "actually"],
   falseStart: /\b(?:no|correction),\s+/giu,
-  enumeration: /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b\s*[:,]?\s*/giu,
+  enumeration:
+    /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b\s*[:,]?\s*/giu,
   tone: {
-    professional: [[/\bhi\b/giu, "Dear Sir or Madam,"], [/\bthanks\b/giu, "Thank you very much"]],
-    casual: [[/\bdear sir or madam\b/giu, "Hi"], [/\bthank you very much\b/giu, "Thanks"]],
+    professional: [
+      [/\bhi\b/giu, "Dear Sir or Madam,"],
+      [/\bthanks\b/giu, "Thank you very much"],
+    ],
+    casual: [
+      [/\bdear sir or madam\b/giu, "Hi"],
+      [/\bthank you very much\b/giu, "Thanks"],
+    ],
   },
   timeCorrections: false,
   questionWords: ["what", "when", "where", "why", "who", "whom", "whose", "which", "how"],
-  statementPhrases: ["what i meant", "what matters", "how about that", "which means", "when in doubt", "who knows"],
+  statementPhrases: [
+    "what i meant",
+    "what matters",
+    "how about that",
+    "which means",
+    "when in doubt",
+    "who knows",
+  ],
 };
 
 const ruleGroups: Record<string, LanguageRules> = { de: germanRules, en: englishRules };
@@ -77,9 +173,21 @@ export function rulesForLanguage(language: string): LanguageRules {
 }
 
 /** Applies only deterministic, on-device transformations; it never calls a model or service. */
-export function polishTranscript(input: string, tone: Tone, level: ProcessingLevel, dictionary: string, language = "de") {
+export function polishTranscript(
+  input: string,
+  tone: Tone,
+  level: ProcessingLevel,
+  dictionary: string,
+  language = "de",
+) {
   const rules = rulesForLanguage(language);
-  let text = input.normalize("NFC").replace(/\r\n?/g, "\n").replace(/^\s*(?:\[(?:MUSIK|APPLAUSE|UNVERSTÄNDLICH|BLANK_AUDIO)\]|\((?:Musik|Applaus)\))\s*/giu, "");
+  let text = input
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .replace(
+      /^\s*(?:\[(?:MUSIK|APPLAUSE|UNVERSTÄNDLICH|BLANK_AUDIO)\]|\((?:Musik|Applaus)\))\s*/giu,
+      "",
+    );
   for (const [pattern, replacement] of rules.punctuation) text = text.replace(pattern, replacement);
   if (rules.timeCorrections && level !== "light") text = resolveTimeCorrections(text);
   if (level !== "light") text = removeFillers(text, level, rules);
@@ -95,7 +203,8 @@ export function polishTranscript(input: string, tone: Tone, level: ProcessingLev
 function resolveTimeCorrections(text: string) {
   // Only rewrite an unambiguous correction when an earlier "um <time> Uhr" exists.
   // This preserves all surrounding wording and avoids guessing at arbitrary corrections.
-  const correction = /(?:[.!?]+\s*)?(?:oh,?\s*)?(?:ich\s+meine|korrektur[:\s]+)\s+(\d{1,2}(?::\d{2})?\s*Uhr)\b/giu;
+  const correction =
+    /(?:[.!?]+\s*)?(?:oh,?\s*)?(?:ich\s+meine|korrektur[:\s]+)\s+(\d{1,2}(?::\d{2})?\s*Uhr)\b/giu;
   let match: RegExpExecArray | null;
   while ((match = correction.exec(text))) {
     const prefix = text.slice(0, match.index);
@@ -109,8 +218,14 @@ function resolveTimeCorrections(text: string) {
 }
 
 function removeFillers(text: string, level: ProcessingLevel, rules: LanguageRules) {
-  const active = level === "strong" ? rules.fillers : rules.fillers.filter((word) => !rules.strongOnlyFillers.includes(word));
-  const pattern = new RegExp(`(^|[\\s,])(?:${active.map(escapeRegExp).join("|")})(?=[\\s,.!?]|$)[,.]?`, "giu");
+  const active =
+    level === "strong"
+      ? rules.fillers
+      : rules.fillers.filter((word) => !rules.strongOnlyFillers.includes(word));
+  const pattern = new RegExp(
+    `(^|[\\s,])(?:${active.map(escapeRegExp).join("|")})(?=[\\s,.!?]|$)[,.]?`,
+    "giu",
+  );
   return text.replace(pattern, "$1");
 }
 
@@ -124,16 +239,17 @@ function removeDirectRepetitions(text: string) {
  */
 export function replaceSpokenPhrase(text: string, spoken: string, written: string, flags: string) {
   // `\b` is ASCII-only in JavaScript, so it never matches next to umlauts; use Unicode-aware boundaries.
-  const escapedSpoken = spoken
-    .split(/\s+/)
-    .map(escapeRegExp)
-    .join("\\s+");
-  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escapedSpoken}(?![\\p{L}\\p{N}_])`, flags), () => written);
+  const escapedSpoken = spoken.split(/\s+/).map(escapeRegExp).join("\\s+");
+  return text.replace(
+    new RegExp(`(?<![\\p{L}\\p{N}_])${escapedSpoken}(?![\\p{L}\\p{N}_])`, flags),
+    () => written,
+  );
 }
 
 export type DictionaryEntry = { spoken: string; written: string };
 
-export type DictionaryIssue = "empty" | "missing-arrow" | "missing-spoken" | "missing-written" | "duplicate";
+export type DictionaryIssue =
+  "empty" | "missing-arrow" | "missing-spoken" | "missing-written" | "duplicate";
 
 export const dictionaryIssueMessages: Record<DictionaryIssue, string> = {
   empty: "Die Regel ist leer.",
@@ -180,7 +296,10 @@ export function validateDictionaryRules(rules: readonly string[]): Array<Diction
 /** Builds the stored dictionary text from the valid rules only. Invalid rules stay out of the saved text. */
 export function dictionaryTextFromRules(rules: readonly string[]) {
   const issues = validateDictionaryRules(rules);
-  return rules.filter((_, index) => issues[index] === null).map((rule) => rule.trim()).join("\n");
+  return rules
+    .filter((_, index) => issues[index] === null)
+    .map((rule) => rule.trim())
+    .join("\n");
 }
 
 /** Applies the valid rules of the editor to a sample sentence. */
@@ -205,17 +324,35 @@ export function parseDictionary(dictionary: string): DictionaryEntry[] {
 
 function applyDictionary(text: string, dictionary: string) {
   if (!dictionary) return text;
-  return parseDictionary(dictionary).reduce((result, { spoken, written }) => replaceSpokenPhrase(result, spoken, written, "giu"), text);
+  return parseDictionary(dictionary).reduce(
+    (result, { spoken, written }) => replaceSpokenPhrase(result, spoken, written, "giu"),
+    text,
+  );
 }
 
 function normalizeSpacing(text: string) {
-  return text.replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/[ \t]+([,.;:!?])/g, "$1").replace(/([,.;:!?])(?=\S)/g, (mark, _punctuation, offset: number, value: string) => (/\d/.test(value[offset - 1] ?? "") && /\d/.test(value[offset + 1])) || /[,.;:!?)\]"'»“”]/.test(value[offset + 1]) ? mark : `${mark} `).replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  return text
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]+([,.;:!?])/g, "$1")
+    .replace(/([,.;:!?])(?=\S)/g, (mark, _punctuation, offset: number, value: string) =>
+      (/\d/.test(value[offset - 1] ?? "") && /\d/.test(value[offset + 1])) ||
+      /[,.;:!?)\]"'»“”]/.test(value[offset + 1])
+        ? mark
+        : `${mark} `,
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /** Builds a case-insensitive pattern that matches one of the phrases at the start of a sentence. */
 function sentenceStart(phrases: string[]) {
   // Unicode-aware boundary, because `\b` does not match next to umlauts.
-  return new RegExp(`^(?:${phrases.map((phrase) => phrase.split(/\s+/).map(escapeRegExp).join("\\s+")).join("|")})(?![\\p{L}\\p{N}_])`, "iu");
+  return new RegExp(
+    `^(?:${phrases.map((phrase) => phrase.split(/\s+/).map(escapeRegExp).join("\\s+")).join("|")})(?![\\p{L}\\p{N}_])`,
+    "iu",
+  );
 }
 
 const questionPatterns = new Map<LanguageRules, { question: RegExp; statement: RegExp | null }>();
@@ -224,7 +361,10 @@ const questionPatterns = new Map<LanguageRules, { question: RegExp; statement: R
 function questionPatternsFor(rules: LanguageRules) {
   let patterns = questionPatterns.get(rules);
   if (!patterns) {
-    patterns = { question: sentenceStart(rules.questionWords), statement: rules.statementPhrases.length ? sentenceStart(rules.statementPhrases) : null };
+    patterns = {
+      question: sentenceStart(rules.questionWords),
+      statement: rules.statementPhrases.length ? sentenceStart(rules.statementPhrases) : null,
+    };
     questionPatterns.set(rules, patterns);
   }
   return patterns;
@@ -232,10 +372,13 @@ function questionPatternsFor(rules: LanguageRules) {
 
 /** Adds the end mark to each sentence. `rules` is null at the light level, which disables the question rule. */
 function finishSentences(text: string, rules: LanguageRules | null) {
-  const { question, statement } = rules ? questionPatternsFor(rules) : { question: null, statement: null };
+  const { question, statement } = rules
+    ? questionPatternsFor(rules)
+    : { question: null, statement: null };
   const paragraphs = text.split(/\n{2,}/).map((paragraph) => {
     const sentences = paragraph.split(/(?<=[.!?])\s+|\n/).map((part) => {
-      const value = part.trim(); if (!value) return "";
+      const value = part.trim();
+      if (!value) return "";
       const capped = value.replace(/^([a-zäöü])/u, (letter) => letter.toUpperCase());
       if (/[.!?:;—–-]$/.test(capped) || capped.startsWith("•")) return capped;
       return question?.test(capped) && !statement?.test(capped) ? `${capped}?` : `${capped}.`;
@@ -247,7 +390,12 @@ function finishSentences(text: string, rules: LanguageRules | null) {
 
 function applyTone(text: string, tone: Tone, rules: LanguageRules) {
   if (tone === "neutral") return text;
-  return rules.tone[tone].reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
+  return rules.tone[tone].reduce(
+    (result, [pattern, replacement]) => result.replace(pattern, replacement),
+    text,
+  );
 }
 
-function escapeRegExp(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

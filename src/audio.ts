@@ -1,9 +1,22 @@
-export type AudioProcessing = { noiseSuppression: boolean; echoCancellation: boolean; autoGainControl: boolean };
+export type AudioProcessing = {
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  autoGainControl: boolean;
+};
 /** `sampleCount` includes the pre-roll. `recordedSampleCount` counts only the audio after the start. */
-export type RecordedAudio = { wavBase64: string; sampleCount: number; recordedSampleCount: number; speechDetected: boolean };
+export type RecordedAudio = {
+  wavBase64: string;
+  sampleCount: number;
+  recordedSampleCount: number;
+  speechDetected: boolean;
+};
 export type Recording = { finish: () => Promise<RecordedAudio>; discard: () => Promise<void> };
 /** An open microphone stream. It keeps a rolling pre-roll buffer until `begin` starts a recording. */
-export type Capture = { begin: (onState: (active: boolean) => void, onLevel?: (level: number) => void) => Recording; isLive: () => boolean; close: () => Promise<void> };
+export type Capture = {
+  begin: (onState: (active: boolean) => void, onLevel?: (level: number) => void) => Recording;
+  isLive: () => boolean;
+  close: () => Promise<void>;
+};
 
 export const SAMPLE_RATE = 16_000;
 /** About 1 second of 16 kHz mono audio. */
@@ -16,28 +29,45 @@ export class PreRollBuffer {
 
   constructor(readonly maxSamples = PRE_ROLL_SAMPLES) {}
 
-  get length() { return Math.min(this.size, this.maxSamples); }
+  get length() {
+    return Math.min(this.size, this.maxSamples);
+  }
 
   push(frame: Float32Array) {
     if (this.maxSamples <= 0 || frame.length === 0) return;
-    this.frames.push(frame); this.size += frame.length;
+    this.frames.push(frame);
+    this.size += frame.length;
     // Drop whole frames only while the remaining frames still cover `maxSamples`.
-    while (this.frames.length > 1 && this.size - this.frames[0].length >= this.maxSamples) { const dropped = this.frames.shift()!; this.size -= dropped.length; dropped.fill(0); }
+    while (this.frames.length > 1 && this.size - this.frames[0].length >= this.maxSamples) {
+      const dropped = this.frames.shift()!;
+      this.size -= dropped.length;
+      dropped.fill(0);
+    }
   }
 
   /** Copy of the newest `maxSamples` samples. The buffer keeps its content. */
   take(): Float32Array {
     const samples = concatenate(this.frames);
-    return samples.length > this.maxSamples ? samples.slice(samples.length - this.maxSamples) : samples;
+    return samples.length > this.maxSamples
+      ? samples.slice(samples.length - this.maxSamples)
+      : samples;
   }
 
   /** Overwrite and release every buffered sample. */
-  discard() { for (const frame of this.frames) frame.fill(0); this.frames = []; this.size = 0; }
+  discard() {
+    for (const frame of this.frames) frame.fill(0);
+    this.frames = [];
+    this.size = 0;
+  }
 }
 
 function concatenate(parts: Float32Array[]) {
-  const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0)); let offset = 0;
-  for (const part of parts) { samples.set(part, offset); offset += part.length; }
+  const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    samples.set(part, offset);
+    offset += part.length;
+  }
   return samples;
 }
 
@@ -51,66 +81,180 @@ const SPEECH_MIN_WINDOWS = 2;
 /** Return true when the samples contain enough sound to be speech. Silence and flat room noise return false. */
 export function containsSpeech(samples: Float32Array): boolean {
   let loud = 0;
-  for (let start = 0; start + SPEECH_WINDOW_SAMPLES <= samples.length; start += SPEECH_WINDOW_SAMPLES) {
-    let energy = 0; for (let index = start; index < start + SPEECH_WINDOW_SAMPLES; index++) energy += samples[index] * samples[index];
-    if (Math.sqrt(energy / SPEECH_WINDOW_SAMPLES) > SPEECH_WINDOW_RMS && ++loud >= SPEECH_MIN_WINDOWS) return true;
+  for (
+    let start = 0;
+    start + SPEECH_WINDOW_SAMPLES <= samples.length;
+    start += SPEECH_WINDOW_SAMPLES
+  ) {
+    let energy = 0;
+    for (let index = start; index < start + SPEECH_WINDOW_SAMPLES; index++)
+      energy += samples[index] * samples[index];
+    if (
+      Math.sqrt(energy / SPEECH_WINDOW_SAMPLES) > SPEECH_WINDOW_RMS &&
+      ++loud >= SPEECH_MIN_WINDOWS
+    )
+      return true;
   }
   return false;
 }
 
 /** Prepend the pre-roll samples to the recorded frames and encode one WAV. */
 export function buildRecording(preRoll: Float32Array, frames: Float32Array[]): RecordedAudio {
-  const recorded = concatenate(frames); const samples = concatenate([preRoll, recorded]);
-  return { wavBase64: wavToBase64(samples, SAMPLE_RATE), sampleCount: samples.length, recordedSampleCount: recorded.length, speechDetected: containsSpeech(recorded) };
+  const recorded = concatenate(frames);
+  const samples = concatenate([preRoll, recorded]);
+  return {
+    wavBase64: wavToBase64(samples, SAMPLE_RATE),
+    sampleCount: samples.length,
+    recordedSampleCount: recorded.length,
+    speechDetected: containsSpeech(recorded),
+  };
 }
 
-export async function openCapture(deviceId = "default", processing: AudioProcessing = { noiseSuppression: true, echoCancellation: true, autoGainControl: true }, preRollSamples = 0): Promise<Capture> {
-  const audio: MediaTrackConstraints = { noiseSuppression: processing.noiseSuppression, echoCancellation: processing.echoCancellation, autoGainControl: processing.autoGainControl };
+export async function openCapture(
+  deviceId = "default",
+  processing: AudioProcessing = {
+    noiseSuppression: true,
+    echoCancellation: true,
+    autoGainControl: true,
+  },
+  preRollSamples = 0,
+): Promise<Capture> {
+  const audio: MediaTrackConstraints = {
+    noiseSuppression: processing.noiseSuppression,
+    echoCancellation: processing.echoCancellation,
+    autoGainControl: processing.autoGainControl,
+  };
   if (deviceId !== "default") audio.deviceId = { exact: deviceId };
   let stream: MediaStream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio }); }
-  catch (error) { if (deviceId === "default") throw error; stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: processing.noiseSuppression, echoCancellation: processing.echoCancellation, autoGainControl: processing.autoGainControl } }); }
-  const context = new AudioContext({ sampleRate: SAMPLE_RATE }); const source = context.createMediaStreamSource(stream); const processor = context.createScriptProcessor(4096, 1, 1);
-  const preRoll = new PreRollBuffer(preRollSamples); const frames: Float32Array[] = [];
-  let lead: Float32Array = new Float32Array(0); let smoothedLevel = 0; let recording = false; let released = false; let onState: (active: boolean) => void = () => undefined; let onLevel: (level: number) => void = () => undefined;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio });
+  } catch (error) {
+    if (deviceId === "default") throw error;
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        noiseSuppression: processing.noiseSuppression,
+        echoCancellation: processing.echoCancellation,
+        autoGainControl: processing.autoGainControl,
+      },
+    });
+  }
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+  const source = context.createMediaStreamSource(stream);
+  const processor = context.createScriptProcessor(4096, 1, 1);
+  const preRoll = new PreRollBuffer(preRollSamples);
+  const frames: Float32Array[] = [];
+  let lead: Float32Array = new Float32Array(0);
+  let smoothedLevel = 0;
+  let recording = false;
+  let released = false;
+  let onState: (active: boolean) => void = () => undefined;
+  let onLevel: (level: number) => void = () => undefined;
   processor.onaudioprocess = (event) => {
     if (released) return;
     if (!recording && preRollSamples <= 0) return;
     const samples = new Float32Array(event.inputBuffer.getChannelData(0));
-    if (!recording) { preRoll.push(samples); return; }
-    frames.push(samples); let energy = 0; for (const sample of samples) energy += sample * sample; const normalized = Math.min(1, Math.max(0, (Math.sqrt(energy / samples.length) - 0.008) * 10)); smoothedLevel = smoothedLevel * 0.72 + normalized * 0.28; onLevel(smoothedLevel);
+    if (!recording) {
+      preRoll.push(samples);
+      return;
+    }
+    frames.push(samples);
+    let energy = 0;
+    for (const sample of samples) energy += sample * sample;
+    const normalized = Math.min(1, Math.max(0, (Math.sqrt(energy / samples.length) - 0.008) * 10));
+    smoothedLevel = smoothedLevel * 0.72 + normalized * 0.28;
+    onLevel(smoothedLevel);
   };
-  source.connect(processor); processor.connect(context.destination);
+  source.connect(processor);
+  processor.connect(context.destination);
   // An AudioContext that starts without a user gesture can stay suspended. Resume it, and let `isLive` report the real state.
   if (context.state === "suspended") void context.resume().catch(() => undefined);
   const release = async () => {
-    if (released) return; released = true; preRoll.discard();
-    source.disconnect(); processor.disconnect(); stream.getTracks().forEach((track) => track.stop()); await context.close().catch(() => undefined);
-    if (recording) { onState(false); onLevel(0); }
+    if (released) return;
+    released = true;
+    preRoll.discard();
+    source.disconnect();
+    processor.disconnect();
+    stream.getTracks().forEach((track) => track.stop());
+    await context.close().catch(() => undefined);
+    if (recording) {
+      onState(false);
+      onLevel(0);
+    }
   };
-  const clearAudio = () => { frames.length = 0; lead.fill(0); lead = new Float32Array(0); };
+  const clearAudio = () => {
+    frames.length = 0;
+    lead.fill(0);
+    lead = new Float32Array(0);
+  };
   return {
     // A suspended or interrupted context delivers no frames, so only a running context counts as live.
-    isLive: () => !released && context.state === "running" && stream.getTracks().every((track) => track.readyState === "live"),
+    isLive: () =>
+      !released &&
+      context.state === "running" &&
+      stream.getTracks().every((track) => track.readyState === "live"),
     close: release,
     begin: (stateCallback, levelCallback = () => undefined) => {
       if (released || recording) throw new Error("Die Aufnahme kann nicht gestartet werden.");
-      onState = stateCallback; onLevel = levelCallback; lead = preRoll.take(); preRoll.discard(); recording = true; onState(true);
+      onState = stateCallback;
+      onLevel = levelCallback;
+      lead = preRoll.take();
+      preRoll.discard();
+      recording = true;
+      onState(true);
       return {
-        finish: async () => { await release(); const result = buildRecording(lead, frames); clearAudio(); return result; },
-        discard: async () => { clearAudio(); await release(); },
+        finish: async () => {
+          await release();
+          const result = buildRecording(lead, frames);
+          clearAudio();
+          return result;
+        },
+        discard: async () => {
+          clearAudio();
+          await release();
+        },
       };
     },
   };
 }
 
 /** Start a recording. Pass an idle `capture` to include its pre-roll; otherwise a fresh stream opens. */
-export async function recordWav(onState: (active: boolean) => void, onLevel: (level: number) => void = () => undefined, deviceId = "default", processing: AudioProcessing = { noiseSuppression: true, echoCancellation: true, autoGainControl: true }, capture?: Capture): Promise<Recording> {
-  return (capture ?? await openCapture(deviceId, processing)).begin(onState, onLevel);
+export async function recordWav(
+  onState: (active: boolean) => void,
+  onLevel: (level: number) => void = () => undefined,
+  deviceId = "default",
+  processing: AudioProcessing = {
+    noiseSuppression: true,
+    echoCancellation: true,
+    autoGainControl: true,
+  },
+  capture?: Capture,
+): Promise<Recording> {
+  return (capture ?? (await openCapture(deviceId, processing))).begin(onState, onLevel);
 }
 
 function wavToBase64(samples: Float32Array, sampleRate: number) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2); const view = new DataView(buffer); const write = (at: number, text: string) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
-  write(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); write(8, "WAVE"); write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, samples.length * 2, true);
-  samples.forEach((sample, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true)); const bytes = new Uint8Array(buffer); let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary);
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const write = (at: number, text: string) =>
+    [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  write(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  samples.forEach((sample, i) =>
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true),
+  );
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }

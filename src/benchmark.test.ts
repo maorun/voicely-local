@@ -3,7 +3,14 @@ import { benchmarkLines, formatDuration, type BenchmarkReport } from "./benchmar
 
 const report: BenchmarkReport = {
   whisper: { model: "ggml-small.bin", loadMs: 800, runMs: 1200, totalMs: 2100 },
-  llm: { model: "qwen3.gguf", loadMs: 3000, generateMs: 2000, tokens: 40, tokensPerSecond: 20, totalMs: 5000 },
+  llm: {
+    model: "qwen3.gguf",
+    loadMs: 3000,
+    generateMs: 2000,
+    tokens: 40,
+    tokensPerSecond: 20,
+    totalMs: 5000,
+  },
   llmError: null,
   totalMs: 7200,
 };
@@ -18,7 +25,9 @@ describe("benchmarkLines", () => {
     ]);
   });
   it("states a missing text model instead of inventing numbers", () => {
-    expect(benchmarkLines({ ...report, llm: null })[1]).toBe("Schreibmodell: kein aktives Modell, nicht gemessen");
+    expect(benchmarkLines({ ...report, llm: null })[1]).toBe(
+      "Schreibmodell: kein aktives Modell, nicht gemessen",
+    );
   });
   it("keeps the Whisper line and names the failed text model stage", () => {
     const lines = benchmarkLines({ ...report, llm: null, llmError: "Modell fehlt" });
