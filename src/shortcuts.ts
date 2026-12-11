@@ -1,31 +1,51 @@
 export type ShortcutState = "Pressed" | "Released";
 export type ShortcutHandler = (event: { state: ShortcutState }) => void;
-export type KeyboardShortcutEvent = { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean };
+export type KeyboardShortcutEvent = {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+};
 
 export function acceleratorFromKeyboardEvent(event: KeyboardShortcutEvent): string | null {
   if (!event || !event.key) return null;
   const ignoredKeys = [
-    "Meta", "Control", "Alt", "Shift",
-    "OS", "Win", "Command", "Super", "Hyper",
-    "ControlLeft", "ControlRight",
-    "ShiftLeft", "ShiftRight",
-    "AltLeft", "AltRight",
-    "MetaLeft", "MetaRight",
-    "Unidentified", "Dead"
+    "Meta",
+    "Control",
+    "Alt",
+    "Shift",
+    "OS",
+    "Win",
+    "Command",
+    "Super",
+    "Hyper",
+    "ControlLeft",
+    "ControlRight",
+    "ShiftLeft",
+    "ShiftRight",
+    "AltLeft",
+    "AltRight",
+    "MetaLeft",
+    "MetaRight",
+    "Unidentified",
+    "Dead",
   ];
   if (ignoredKeys.includes(event.key) || ignoredKeys.includes(event.code)) {
     return null;
   }
 
-  const key = event.code === "Space"
-    ? "Space"
-    : event.code.startsWith("Key")
-    ? event.code.slice(3)
-    : event.code.startsWith("Digit")
-    ? event.code.slice(5)
-    : event.key.length === 1
-    ? event.key.toUpperCase()
-    : event.key;
+  const key =
+    event.code === "Space"
+      ? "Space"
+      : event.code.startsWith("Key")
+        ? event.code.slice(3)
+        : event.code.startsWith("Digit")
+          ? event.code.slice(5)
+          : event.key.length === 1
+            ? event.key.toUpperCase()
+            : event.key;
 
   if (!key || ignoredKeys.map((k) => k.toLowerCase()).includes(key.toLowerCase())) {
     return null;
@@ -48,8 +68,12 @@ export function acceleratorFromKeyboardEvent(event: KeyboardShortcutEvent): stri
 export function canonicalShortcut(shortcut: string): string {
   const modifiers = new Set<string>();
   let key = "";
-  for (const token of shortcut.split("+").map((part) => part.trim().toLowerCase()).filter(Boolean)) {
-    if (["commandorcontrol", "cmdorctrl", "command", "cmd", "super", "meta"].includes(token)) modifiers.add("super");
+  for (const token of shortcut
+    .split("+")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)) {
+    if (["commandorcontrol", "cmdorctrl", "command", "cmd", "super", "meta"].includes(token))
+      modifiers.add("super");
     else if (["control", "ctrl"].includes(token)) modifiers.add("control");
     else if (["option", "alt"].includes(token)) modifiers.add("alt");
     else if (token === "shift") modifiers.add("shift");
@@ -57,7 +81,10 @@ export function canonicalShortcut(shortcut: string): string {
     else if (/^[0-9]$/.test(token)) key = `digit${token}`;
     else key = token;
   }
-  return ["shift", "control", "alt", "super"].filter((modifier) => modifiers.has(modifier)).concat(key).join("+");
+  return ["shift", "control", "alt", "super"]
+    .filter((modifier) => modifiers.has(modifier))
+    .concat(key)
+    .join("+");
 }
 
 export type GlobalShortcutApi = {
@@ -71,7 +98,7 @@ export async function ensureGlobalShortcut(
   handler: ShortcutHandler,
   api: GlobalShortcutApi,
 ): Promise<void> {
-  if (!await api.isRegistered(shortcut)) await api.register(shortcut, handler);
+  if (!(await api.isRegistered(shortcut))) await api.register(shortcut, handler);
 }
 
 export class ShortcutRegistration {
@@ -80,7 +107,9 @@ export class ShortcutRegistration {
 
   constructor(private readonly api: GlobalShortcutApi) {}
 
-  get active(): string | null { return this.activeShortcut; }
+  get active(): string | null {
+    return this.activeShortcut;
+  }
 
   set(shortcut: string, handler: ShortcutHandler): Promise<void> {
     return this.enqueue(async () => {
@@ -92,7 +121,7 @@ export class ShortcutRegistration {
   clear(): Promise<void> {
     return this.enqueue(async () => {
       const active = this.activeShortcut;
-      if (active && await this.api.isRegistered(active)) await this.api.unregister(active);
+      if (active && (await this.api.isRegistered(active))) await this.api.unregister(active);
       this.activeShortcut = null;
     });
   }
@@ -122,7 +151,7 @@ export async function replaceGlobalShortcut(
     if (await api.isRegistered(next)) throw new Error(`Shortcut ${next} ist bereits registriert.`);
     await api.register(next, handler);
   } catch (error) {
-    if (previousWasRegistered && previous && !await api.isRegistered(previous)) {
+    if (previousWasRegistered && previous && !(await api.isRegistered(previous))) {
       await api.register(previous, handler);
     }
     throw error;

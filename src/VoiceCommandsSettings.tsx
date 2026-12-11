@@ -24,8 +24,13 @@ interface VoiceCommandsSettingsProps {
 export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps) {
   return (
     <details>
-      <summary>Sprachbefehle <span>⌄</span></summary>
-      <p>Steuere Apps oder benutzerdefinierte Anwendungen mit Sprachbefehlen. Integrierte Apps: Mail, Kalender, iTerm, Notizen (kein Slack oder Shell-Befehle).</p>
+      <summary>
+        Sprachbefehle <span>⌄</span>
+      </summary>
+      <p>
+        Steuere Apps oder benutzerdefinierte Anwendungen mit Sprachbefehlen. Integrierte Apps: Mail,
+        Kalender, iTerm, Notizen (kein Slack oder Shell-Befehle).
+      </p>
       <label className="shortcut-setting">
         Sprachbefehl-Shortcut{" "}
         <span>
@@ -34,8 +39,14 @@ export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps)
             : "Feld anklicken, dann gewünschte Tastenkombination drücken"}
         </span>
         <input
-          className={props.capturingCommandShortcut ? "shortcut-recorder capturing" : "shortcut-recorder"}
-          value={props.capturingCommandShortcut ? "Tastenkombination drücken …" : props.commandShortcutDraft}
+          className={
+            props.capturingCommandShortcut ? "shortcut-recorder capturing" : "shortcut-recorder"
+          }
+          value={
+            props.capturingCommandShortcut
+              ? "Tastenkombination drücken …"
+              : props.commandShortcutDraft
+          }
           readOnly
           onFocus={() => props.onSetCapturingCommandShortcut(true)}
           onClick={() => props.onSetCapturingCommandShortcut(true)}
@@ -47,10 +58,15 @@ export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps)
       <button className="save-shortcut" onClick={() => void props.onSaveCommandShortcut()}>
         Shortcut speichern und aktivieren
       </button>
-      {props.commandShortcutMessage && <p className="shortcut-message">{props.commandShortcutMessage}</p>}
+      {props.commandShortcutMessage && (
+        <p className="shortcut-message">{props.commandShortcutMessage}</p>
+      )}
       <label className="shortcut-setting">
         Sprachbefehl-Modus
-        <select value={props.commandMode} onChange={(event) => props.onUpdateCommandMode(event.target.value as RecordingMode)}>
+        <select
+          value={props.commandMode}
+          onChange={(event) => props.onUpdateCommandMode(event.target.value as RecordingMode)}
+        >
           <option value="toggle">Toggle — einmal drücken zum Starten/Stoppen</option>
           <option value="pushToTalk">Push-to-talk — gedrückt halten zum Aufnehmen</option>
         </select>
@@ -65,7 +81,9 @@ export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps)
                 <span>{command.appPath}</span>
               </div>
               <span>
-                <button onClick={() => props.onEditCustomCommand(index, command)}>Bearbeiten</button>
+                <button onClick={() => props.onEditCustomCommand(index, command)}>
+                  Bearbeiten
+                </button>
                 <button onClick={() => props.onDeleteCustomCommand(index)}>Löschen</button>
               </span>
             </div>
@@ -76,18 +94,24 @@ export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps)
             type="text"
             placeholder='Sprachbefehl (z.B. "öffne notion")'
             value={props.commandEditDraft.phrase}
-            onChange={(e) => props.onSetCommandEditDraft({ ...props.commandEditDraft, phrase: e.target.value })}
+            onChange={(e) =>
+              props.onSetCommandEditDraft({ ...props.commandEditDraft, phrase: e.target.value })
+            }
           />
           <input
             type="text"
             placeholder="App-Pfad (z.B. /Applications/Notion.app)"
             value={props.commandEditDraft.appPath}
-            onChange={(e) => props.onSetCommandEditDraft({ ...props.commandEditDraft, appPath: e.target.value })}
+            onChange={(e) =>
+              props.onSetCommandEditDraft({ ...props.commandEditDraft, appPath: e.target.value })
+            }
           />
           <button onClick={props.onAddCustomCommand}>
             {props.commandEditIndex !== null ? "Aktualisieren" : "Hinzufügen"}
           </button>
-          {props.commandEditIndex !== null && <button onClick={props.onCancelEditCustomCommand}>Abbrechen</button>}
+          {props.commandEditIndex !== null && (
+            <button onClick={props.onCancelEditCustomCommand}>Abbrechen</button>
+          )}
         </div>
       </fieldset>
     </details>

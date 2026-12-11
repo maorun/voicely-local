@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { acceleratorFromKeyboardEvent, canonicalShortcut, replaceGlobalShortcut, ShortcutRegistration, type GlobalShortcutApi, type ShortcutHandler } from "./shortcuts";
+import {
+  acceleratorFromKeyboardEvent,
+  canonicalShortcut,
+  replaceGlobalShortcut,
+  ShortcutRegistration,
+  type GlobalShortcutApi,
+  type ShortcutHandler,
+} from "./shortcuts";
 
 function createApi(initial: string[] = [], rejected: string[] = []) {
   const active = new Map<string, ShortcutHandler>();
@@ -11,7 +18,9 @@ function createApi(initial: string[] = [], rejected: string[] = []) {
       if (rejected.includes(shortcut) || active.has(shortcut)) throw new Error("nicht verfügbar");
       active.set(shortcut, handler);
     }),
-    unregister: vi.fn(async (shortcut) => { active.delete(shortcut); }),
+    unregister: vi.fn(async (shortcut) => {
+      active.delete(shortcut);
+    }),
   };
 
   return { active, api };
@@ -39,7 +48,9 @@ describe("replaceGlobalShortcut", () => {
     const { active, api } = createApi([previous], [next]);
     const handler = vi.fn();
 
-    await expect(replaceGlobalShortcut(previous, next, handler, api)).rejects.toThrow("nicht verfügbar");
+    await expect(replaceGlobalShortcut(previous, next, handler, api)).rejects.toThrow(
+      "nicht verfügbar",
+    );
 
     expect(active.get(previous)).toBe(handler);
     expect(active.has(next)).toBe(false);
@@ -65,22 +76,77 @@ describe("replaceGlobalShortcut", () => {
 
   it("unterscheidet Control und Command bei der Tastenerfassung", () => {
     const key = { key: "d", code: "KeyD", altKey: false, shiftKey: true };
-    expect(acceleratorFromKeyboardEvent({ ...key, metaKey: false, ctrlKey: true })).toBe("Control+Shift+D");
-    expect(acceleratorFromKeyboardEvent({ ...key, metaKey: true, ctrlKey: false })).toBe("Command+Shift+D");
-    expect(acceleratorFromKeyboardEvent({ ...key, metaKey: true, ctrlKey: true })).toBe("Command+Control+Shift+D");
+    expect(acceleratorFromKeyboardEvent({ ...key, metaKey: false, ctrlKey: true })).toBe(
+      "Control+Shift+D",
+    );
+    expect(acceleratorFromKeyboardEvent({ ...key, metaKey: true, ctrlKey: false })).toBe(
+      "Command+Shift+D",
+    );
+    expect(acceleratorFromKeyboardEvent({ ...key, metaKey: true, ctrlKey: true })).toBe(
+      "Command+Control+Shift+D",
+    );
   });
 
   it("gibt null zurück bei Modifikatoren und ungültigen Edge-Case-Eingaben", () => {
-    expect(acceleratorFromKeyboardEvent({ key: "Shift", code: "ShiftLeft", metaKey: false, ctrlKey: false, altKey: false, shiftKey: true })).toBeNull();
-    expect(acceleratorFromKeyboardEvent({ key: "ControlLeft", code: "ControlLeft", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false })).toBeNull();
-    expect(acceleratorFromKeyboardEvent({ key: "Unidentified", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })).toBeNull();
-    expect(acceleratorFromKeyboardEvent({ key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })).toBeNull();
-    expect(acceleratorFromKeyboardEvent({ key: "Meta", code: "MetaLeft", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false })).toBeNull();
+    expect(
+      acceleratorFromKeyboardEvent({
+        key: "Shift",
+        code: "ShiftLeft",
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: true,
+      }),
+    ).toBeNull();
+    expect(
+      acceleratorFromKeyboardEvent({
+        key: "ControlLeft",
+        code: "ControlLeft",
+        metaKey: false,
+        ctrlKey: true,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull();
+    expect(
+      acceleratorFromKeyboardEvent({
+        key: "Unidentified",
+        code: "",
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull();
+    expect(
+      acceleratorFromKeyboardEvent({
+        key: "",
+        code: "",
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull();
+    expect(
+      acceleratorFromKeyboardEvent({
+        key: "Meta",
+        code: "MetaLeft",
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull();
   });
 
   it("ordnet native macOS-Shortcut-Namen den gespeicherten Acceleratoren zu", () => {
-    expect(canonicalShortcut("CommandOrControl+Shift+D")).toBe(canonicalShortcut("shift+super+KeyD"));
+    expect(canonicalShortcut("CommandOrControl+Shift+D")).toBe(
+      canonicalShortcut("shift+super+KeyD"),
+    );
     expect(canonicalShortcut("CommandOrControl+Alt+S")).toBe(canonicalShortcut("alt+super+KeyS"));
-    expect(canonicalShortcut("CommandOrControl+Shift+D")).not.toBe(canonicalShortcut("alt+super+KeyS"));
+    expect(canonicalShortcut("CommandOrControl+Shift+D")).not.toBe(
+      canonicalShortcut("alt+super+KeyS"),
+    );
   });
 });

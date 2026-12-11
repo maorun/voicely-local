@@ -4,21 +4,35 @@ import { createClipboardPaster, type ClipboardApi } from "./clipboard";
 function createClipboard(initial: string | null) {
   const state = { content: initial };
   const api: ClipboardApi = {
-    readText: vi.fn(async () => { if (state.content === null) throw new Error("kein Text"); return state.content; }),
-    writeText: vi.fn(async (text: string) => { state.content = text; }),
-    clear: vi.fn(async () => { state.content = ""; }),
+    readText: vi.fn(async () => {
+      if (state.content === null) throw new Error("kein Text");
+      return state.content;
+    }),
+    writeText: vi.fn(async (text: string) => {
+      state.content = text;
+    }),
+    clear: vi.fn(async () => {
+      state.content = "";
+    }),
   };
   return { state, api };
 }
 
 describe("createClipboardPaster", () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("stellt die vorherige Zwischenablage nach erfolgreichem Einfügen wieder her", async () => {
     const { state, api } = createClipboard("bekannter Wert");
     const paste = createClipboardPaster(api, 1000);
-    const action = vi.fn(async () => { expect(state.content).toBe("Diktat"); return "iTerm"; });
+    const action = vi.fn(async () => {
+      expect(state.content).toBe("Diktat");
+      return "iTerm";
+    });
 
     await expect(paste("Diktat", action)).resolves.toBe("iTerm");
     await vi.advanceTimersByTimeAsync(999);
@@ -31,7 +45,11 @@ describe("createClipboardPaster", () => {
     const { state, api } = createClipboard("bekannter Wert");
     const paste = createClipboardPaster(api, 1000);
 
-    await expect(paste("Diktat", async () => { throw new Error("Bedienungshilfen fehlen"); })).rejects.toThrow("Bedienungshilfen fehlen");
+    await expect(
+      paste("Diktat", async () => {
+        throw new Error("Bedienungshilfen fehlen");
+      }),
+    ).rejects.toThrow("Bedienungshilfen fehlen");
     await vi.advanceTimersByTimeAsync(5000);
     expect(state.content).toBe("Diktat");
   });
@@ -41,7 +59,9 @@ describe("createClipboardPaster", () => {
     vi.mocked(api.writeText).mockRejectedValueOnce(new Error("Schreiben fehlgeschlagen"));
     const action = vi.fn(async () => undefined);
 
-    await expect(createClipboardPaster(api, 1000)("Diktat", action)).rejects.toThrow("Schreiben fehlgeschlagen");
+    await expect(createClipboardPaster(api, 1000)("Diktat", action)).rejects.toThrow(
+      "Schreiben fehlgeschlagen",
+    );
     expect(action).not.toHaveBeenCalled();
   });
 
@@ -93,8 +113,12 @@ describe("createClipboardPaster", () => {
     const order: string[] = [];
 
     await Promise.all([
-      paste("Diktat A", async () => { order.push(`A:${state.content}`); }),
-      paste("Diktat B", async () => { order.push(`B:${state.content}`); }),
+      paste("Diktat A", async () => {
+        order.push(`A:${state.content}`);
+      }),
+      paste("Diktat B", async () => {
+        order.push(`B:${state.content}`);
+      }),
     ]);
     expect(order).toEqual(["A:Diktat A", "B:Diktat B"]);
     await vi.advanceTimersByTimeAsync(1000);
@@ -116,7 +140,9 @@ describe("createClipboardPaster", () => {
 
     await paste("Diktat A", async () => undefined);
     vi.mocked(api.writeText).mockRejectedValueOnce(new Error("Schreiben fehlgeschlagen"));
-    await expect(paste("Diktat B", async () => undefined)).rejects.toThrow("Schreiben fehlgeschlagen");
+    await expect(paste("Diktat B", async () => undefined)).rejects.toThrow(
+      "Schreiben fehlgeschlagen",
+    );
     await vi.advanceTimersByTimeAsync(1000);
     expect(state.content).toBe("bekannter Wert");
   });
@@ -126,7 +152,11 @@ describe("createClipboardPaster", () => {
     const paste = createClipboardPaster(api, 1000);
 
     await paste("Diktat A", async () => undefined);
-    await expect(paste("Diktat B", async () => { throw new Error("Einfügen fehlgeschlagen"); })).rejects.toThrow("Einfügen fehlgeschlagen");
+    await expect(
+      paste("Diktat B", async () => {
+        throw new Error("Einfügen fehlgeschlagen");
+      }),
+    ).rejects.toThrow("Einfügen fehlgeschlagen");
     await vi.advanceTimersByTimeAsync(5000);
     expect(state.content).toBe("Diktat B");
     await expect(paste("Diktat C", async () => undefined)).resolves.toBeUndefined();
@@ -141,7 +171,12 @@ describe("createClipboardPaster", () => {
 
     // Paste B stops inside its first clipboard read while the restore timer of A fires.
     let releaseRead: () => void = () => undefined;
-    vi.mocked(api.readText).mockImplementationOnce(() => new Promise<string>((resolve) => { releaseRead = () => resolve(state.content ?? ""); }));
+    vi.mocked(api.readText).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseRead = () => resolve(state.content ?? "");
+        }),
+    );
     const second = paste("Diktat B", async () => undefined);
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(1);

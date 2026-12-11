@@ -11,10 +11,15 @@ export const MAX_PROFILES = 50;
 const MAX_APP_NAME = 100;
 
 /** Application names compare without case or surrounding whitespace, so "mail " matches "Mail". */
-export function normalizeAppName(name: string) { return name.trim().toLocaleLowerCase("de-DE"); }
+export function normalizeAppName(name: string) {
+  return name.trim().toLocaleLowerCase("de-DE");
+}
 
 /** Returns the profile whose app name equals the frontmost app. Partial names never match ("Mail" ≠ "Mailspring"). */
-export function findProfile(profiles: readonly AppProfile[], frontmostApp: string | null | undefined): AppProfile | null {
+export function findProfile(
+  profiles: readonly AppProfile[],
+  frontmostApp: string | null | undefined,
+): AppProfile | null {
   if (!frontmostApp) return null;
   const wanted = normalizeAppName(frontmostApp);
   if (!wanted) return null;
@@ -22,15 +27,31 @@ export function findProfile(profiles: readonly AppProfile[], frontmostApp: strin
 }
 
 /** Overlays the profile on the default settings. Without a profile the defaults stay unchanged. */
-export function applyProfile<T extends ProfileSettings>(settings: T, profile: AppProfile | null): T {
-  return profile ? { ...settings, tone: profile.tone, processing: profile.processing, language: profile.language } : settings;
+export function applyProfile<T extends ProfileSettings>(
+  settings: T,
+  profile: AppProfile | null,
+): T {
+  return profile
+    ? {
+        ...settings,
+        tone: profile.tone,
+        processing: profile.processing,
+        language: profile.language,
+      }
+    : settings;
 }
 
 function isProfile(value: unknown): value is AppProfile {
   if (!value || typeof value !== "object") return false;
   const { app, tone, processing, language } = value as Record<string, unknown>;
-  return typeof app === "string" && normalizeAppName(app) !== "" && app.length <= MAX_APP_NAME
-    && PROFILE_TONES.includes(tone as Tone) && PROFILE_LEVELS.includes(processing as ProcessingLevel) && PROFILE_LANGUAGES.includes(language as string);
+  return (
+    typeof app === "string" &&
+    normalizeAppName(app) !== "" &&
+    app.length <= MAX_APP_NAME &&
+    PROFILE_TONES.includes(tone as Tone) &&
+    PROFILE_LEVELS.includes(processing as ProcessingLevel) &&
+    PROFILE_LANGUAGES.includes(language as string)
+  );
 }
 
 /** Reads persisted profiles defensively: invalid and duplicate entries are dropped, the list stays bounded. */
@@ -43,7 +64,12 @@ export function sanitizeProfiles(value: unknown): AppProfile[] {
     const key = normalizeAppName(item.app);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push({ app: item.app.trim(), tone: item.tone, processing: item.processing, language: item.language });
+    result.push({
+      app: item.app.trim(),
+      tone: item.tone,
+      processing: item.processing,
+      language: item.language,
+    });
     if (result.length >= MAX_PROFILES) break;
   }
   return result;
@@ -55,11 +81,17 @@ export type ProfileEdit = { profiles: AppProfile[]; error?: string };
 export function saveProfile(profiles: readonly AppProfile[], draft: AppProfile): ProfileEdit {
   const app = draft.app.trim();
   if (!app) return { profiles: [...profiles], error: "Bitte gib einen App-Namen an." };
-  if (app.length > MAX_APP_NAME) return { profiles: [...profiles], error: `Der App-Name darf höchstens ${MAX_APP_NAME} Zeichen lang sein.` };
-  if (!isProfile({ ...draft, app })) return { profiles: [...profiles], error: "Das Profil enthält ungültige Werte." };
+  if (app.length > MAX_APP_NAME)
+    return {
+      profiles: [...profiles],
+      error: `Der App-Name darf höchstens ${MAX_APP_NAME} Zeichen lang sein.`,
+    };
+  if (!isProfile({ ...draft, app }))
+    return { profiles: [...profiles], error: "Das Profil enthält ungültige Werte." };
   const key = normalizeAppName(app);
   const existing = profiles.findIndex((profile) => normalizeAppName(profile.app) === key);
-  if (existing < 0 && profiles.length >= MAX_PROFILES) return { profiles: [...profiles], error: `Es sind höchstens ${MAX_PROFILES} Profile möglich.` };
+  if (existing < 0 && profiles.length >= MAX_PROFILES)
+    return { profiles: [...profiles], error: `Es sind höchstens ${MAX_PROFILES} Profile möglich.` };
   const next = { ...draft, app };
   if (existing < 0) return { profiles: [...profiles, next] };
   return { profiles: profiles.map((profile, index) => (index === existing ? next : profile)) };
@@ -77,10 +109,19 @@ export const LOOKUP_TIMEOUT_MS = 1500;
  * Without profiles it never calls `lookup`, so users without profiles never trigger the macOS Automation prompt.
  * A failing or slow lookup maps to no profile, so the defaults apply. The promise never rejects.
  */
-export function lookupProfile(lookup: () => Promise<string | null>, profiles: readonly AppProfile[], timeoutMs = LOOKUP_TIMEOUT_MS): Promise<AppProfile | null> {
+export function lookupProfile(
+  lookup: () => Promise<string | null>,
+  profiles: readonly AppProfile[],
+  timeoutMs = LOOKUP_TIMEOUT_MS,
+): Promise<AppProfile | null> {
   if (profiles.length === 0) return Promise.resolve(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
-  const found = lookup().then((name) => findProfile(profiles, name), () => null);
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  const found = lookup().then(
+    (name) => findProfile(profiles, name),
+    () => null,
+  );
   return Promise.race([found, timeout]).finally(() => clearTimeout(timer));
 }

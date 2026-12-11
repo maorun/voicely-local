@@ -1,7 +1,7 @@
 {
   "name": "voicely-local",
   "private": true,
-  "version": "0.1.15",
+  "version": "0.1.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,9 @@
     "prepare:models": "bash scripts/prepare-whisper-model.sh",
     "prebuild:desktop": "npm run prepare:models && npm run prepare:workers",
     "build:desktop": "npm run tauri build",
-    "dmg:user": "npm run build:desktop && bash scripts/create-user-dmg.sh"
+    "dmg:user": "npm run build:desktop && bash scripts/create-user-dmg.sh",
+    "format": "prettier --write src",
+    "format:check": "prettier --check src"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
@@ -29,6 +31,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "prettier": "3.10.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.0",
     "vitest": "^5.0.1"

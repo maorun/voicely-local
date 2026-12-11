@@ -59,6 +59,7 @@ export function isDictationPhase(value: unknown): value is DictationPhase {
 
 /** Formats elapsed recording milliseconds as m:ss. Invalid or negative input yields 0:00. */
 export function formatElapsed(milliseconds: number): string {
-  const total = Number.isFinite(milliseconds) && milliseconds > 0 ? Math.floor(milliseconds / 1000) : 0;
+  const total =
+    Number.isFinite(milliseconds) && milliseconds > 0 ? Math.floor(milliseconds / 1000) : 0;
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }

@@ -10,7 +10,12 @@ export const TRAY_ACTION_EVENT = "tray-action";
 type Activity = { recording: boolean; busy: boolean; rewriting: boolean; commandBusy?: boolean };
 
 /** Recording wins over processing; transcription and rewriting share the third icon. */
-export function trayStateFor({ recording, busy, rewriting, commandBusy = false }: Activity): TrayState {
+export function trayStateFor({
+  recording,
+  busy,
+  rewriting,
+  commandBusy = false,
+}: Activity): TrayState {
   if (recording) return "recording";
   if (busy || rewriting || commandBusy) return "rewriting";
   return "idle";
@@ -26,7 +31,11 @@ export type TrayRoute = "start-dictation" | "stop-dictation" | "stop-command" | 
  * Picks the code path for a menu entry. A running voice-command recording needs its own stop path.
  * Start waits for the engine like the record button and the global shortcuts do.
  */
-export function trayRoute(action: TrayAction, recordingKind: "dictation" | "command" | null, engineReady: boolean): TrayRoute {
+export function trayRoute(
+  action: TrayAction,
+  recordingKind: "dictation" | "command" | null,
+  engineReady: boolean,
+): TrayRoute {
   if (action === "start") return engineReady ? "start-dictation" : "ignore";
   return recordingKind === "command" ? "stop-command" : "stop-dictation";
 }

@@ -12,7 +12,11 @@ export const CLIPBOARD_RESTORE_DELAY_MS = 1000;
 type Snapshot = { kind: "text"; text: string } | { kind: "empty" } | { kind: "unknown" };
 
 async function readOrNull(api: ClipboardApi): Promise<string | null> {
-  try { return await api.readText(); } catch { return null; }
+  try {
+    return await api.readText();
+  } catch {
+    return null;
+  }
 }
 
 async function snapshotClipboard(api: ClipboardApi): Promise<Snapshot> {
@@ -34,11 +38,15 @@ async function snapshotClipboard(api: ClipboardApi): Promise<Snapshot> {
  */
 export function createClipboardPaster(api: ClipboardApi, delayMs = CLIPBOARD_RESTORE_DELAY_MS) {
   let queue: Promise<unknown> = Promise.resolve();
-  let pending: { timer: ReturnType<typeof setTimeout>; value: string; previous: Snapshot } | null = null;
+  let pending: { timer: ReturnType<typeof setTimeout>; value: string; previous: Snapshot } | null =
+    null;
 
   function enqueue<T>(task: () => Promise<T>): Promise<T> {
     const result = queue.then(task);
-    queue = result.then(() => undefined, () => undefined);
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 
@@ -59,7 +67,8 @@ export function createClipboardPaster(api: ClipboardApi, delayMs = CLIPBOARD_RES
     const earlier = pending;
     let previous: Snapshot;
     if (earlier) {
-      previous = (await readOrNull(api)) === earlier.value ? earlier.previous : await snapshotClipboard(api);
+      previous =
+        (await readOrNull(api)) === earlier.value ? earlier.previous : await snapshotClipboard(api);
     } else {
       previous = await snapshotClipboard(api);
     }
@@ -74,7 +83,9 @@ export function createClipboardPaster(api: ClipboardApi, delayMs = CLIPBOARD_RES
       const entry: NonNullable<typeof pending> = {
         value,
         previous,
-        timer: setTimeout(() => { void enqueue(() => restore(entry)); }, delayMs),
+        timer: setTimeout(() => {
+          void enqueue(() => restore(entry));
+        }, delayMs),
       };
       pending = entry;
     }

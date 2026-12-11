@@ -6,6 +6,14 @@
 export function disposeWhenUnmounted(registration: Promise<() => void>): () => void {
   let disposed = false;
   let unlisten: (() => void) | undefined;
-  void registration.then((dispose) => { if (disposed) dispose(); else unlisten = dispose; }).catch(() => undefined);
-  return () => { disposed = true; unlisten?.(); };
+  void registration
+    .then((dispose) => {
+      if (disposed) dispose();
+      else unlisten = dispose;
+    })
+    .catch(() => undefined);
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
 }

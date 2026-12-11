@@ -38,15 +38,6 @@ No open entry.
 
 ## Priority 3
 
-### Format the frontend source with Prettier
-
-- **Rank:** Feature model. Total 25/40 (dictation 2, privacy 7, harmony 8, safety 8). Effort S. Estimate.
-- **Area:** tech-debt, tooling, ci.
-- **Code:** `package.json`, `.github/workflows/ci.yml`, `src/`.
-- **Problem:** No formatter controls the frontend source. `src/App.tsx` has 44 lines with more than 300 characters, and line 357 has more than 19,000 characters. Each diff of the settings view replaces this one line, so a review cannot see the change.
-- **Goal:** Add Prettier as a pinned dev dependency with a `.prettierrc`. Add the scripts `format` and `format:check`. Format `src/` in one commit that changes no behavior. Run `npm run format:check` in `ci.yml`. Do this entry before "Split App.tsx into hooks and view components".
-- **Acceptance test:** `npm run format:check` passes locally and in CI. `npm test` and `npm run build` pass. No line in `src/` is longer than the configured print width, except string literals that Prettier does not wrap.
-
 ### Add user-defined rewrite actions
 
 - **Rank:** Feature model. Total 25/40 (dictation 7, privacy 7, harmony 6, safety 5). Effort M. Estimate.
@@ -79,7 +70,7 @@ No open entry.
   - Move the diagnostic log and the benchmark into `useDiagnostics` and `src/views/DiagnosticsView.tsx`.
   - Move the recording, the transcription, the rewrite and the paste into `useDictation`. Keep the request IDs, the cancel path and the original text until the stream completes.
   - Move the settings JSX into `src/views/SettingsView.tsx`.
-  Keep each typed Tauri payload and each event name unchanged. Change no behavior. Do the entry "Format the frontend source with Prettier" first.
+  Keep each typed Tauri payload and each event name unchanged. Change no behavior.
 - **Acceptance test:** A unit test of `loadSettings` covers the auto-paste migration, the profile sanitizing and an unknown stored field. `npm test` and `npm run build` pass after each step. `src/App.tsx` keeps only the composition of hooks and views, with less than 300 lines after formatting. A manual test of the installed bundle confirms dictation, cancel, auto-paste, both shortcuts and a model switch.
 
 ### Resume an interrupted model download after a restart

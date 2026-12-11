@@ -17,8 +17,12 @@ describe("tray state", () => {
   });
 
   it("shows rewriting while a voice command is transcribed", () => {
-    expect(trayStateFor({ recording: false, busy: false, rewriting: false, commandBusy: true })).toBe("rewriting");
-    expect(trayStateFor({ recording: false, busy: false, rewriting: false, commandBusy: false })).toBe("idle");
+    expect(
+      trayStateFor({ recording: false, busy: false, rewriting: false, commandBusy: true }),
+    ).toBe("rewriting");
+    expect(
+      trayStateFor({ recording: false, busy: false, rewriting: false, commandBusy: false }),
+    ).toBe("idle");
   });
 
   it("returns to idle after the work ends", () => {
