@@ -1,0 +1,88 @@
+import { sanitizeProfiles, type AppProfile } from "./appProfiles";
+import type { AudioProcessing } from "./audio";
+import { DEFAULT_MEMORY_URL } from "./correctionMemory";
+import type { ProcessingLevel } from "./text";
+import { normalizeTerms } from "./vocabulary";
+
+export type RecordingMode = "toggle" | "pushToTalk";
+export type SilenceSeconds = 0 | 10 | 12 | 15 | 20;
+export type TranslationLanguage = "en" | "de" | "fr" | "es";
+export type CustomAppCommand = { phrase: string; appPath: string };
+
+export type Settings = {
+  language: string;
+  tone: "neutral" | "professional" | "casual";
+  processing: ProcessingLevel;
+  dictionary: string;
+  shortcut: string;
+  recordingMode: RecordingMode;
+  commandShortcut: string;
+  commandMode: RecordingMode;
+  customAppCommands: CustomAppCommand[];
+  silenceSeconds: SilenceSeconds;
+  microphoneId: string;
+  audioProcessing: AudioProcessing;
+  translationLanguage: TranslationLanguage;
+  wifiOnlyDownloads: boolean;
+  autoPasteEnabled: boolean;
+  correctionMemoryEnabled: boolean;
+  correctionMemoryUrl: string;
+  preRollEnabled: boolean;
+  appProfiles: AppProfile[];
+  historyMaxEntries: number;
+  historyMaxAgeDays: number;
+  whisperVocabulary: string[];
+};
+
+/** The part of `Storage` that the settings code uses. */
+export type StorageLike = Pick<Storage, "getItem" | "setItem">;
+
+export const SETTINGS_STORAGE_KEY = "voicely-settings";
+const AUTOPASTE_MIGRATION_KEY = "voicely-autopaste-default-v2";
+
+export const DEFAULT_SETTINGS: Settings = {
+  language: "de",
+  tone: "neutral",
+  processing: "standard",
+  dictionary: "",
+  shortcut: "CommandOrControl+Shift+Space",
+  recordingMode: "toggle",
+  commandShortcut: "CommandOrControl+Alt+Shift+Space",
+  commandMode: "pushToTalk",
+  customAppCommands: [],
+  silenceSeconds: 12,
+  microphoneId: "default",
+  audioProcessing: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
+  translationLanguage: "de",
+  wifiOnlyDownloads: true,
+  autoPasteEnabled: true,
+  correctionMemoryEnabled: false,
+  correctionMemoryUrl: DEFAULT_MEMORY_URL,
+  preRollEnabled: false,
+  appProfiles: [],
+  historyMaxEntries: 100,
+  historyMaxAgeDays: 0,
+  whisperVocabulary: [],
+};
+
+/** Reads the stored settings, applies the one-time migrations and sanitizes the lists. */
+export function loadSettings(storage: StorageLike = localStorage): Settings {
+  const loaded = {
+    ...DEFAULT_SETTINGS,
+    ...JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY) || "{}"),
+  };
+  // One-time migration: auto-paste changed from opt-in to opt-out by default.
+  // Existing local installs already have an explicit `false` persisted, so a
+  // plain default change wouldn't affect them without this forced override.
+  if (storage.getItem(AUTOPASTE_MIGRATION_KEY) !== "applied") {
+    loaded.autoPasteEnabled = true;
+    storage.setItem(AUTOPASTE_MIGRATION_KEY, "applied");
+  }
+  loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
+  loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);
+  return loaded;
+}
+
+export function saveSettings(settings: Settings, storage: StorageLike = localStorage): void {
+  storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+}
