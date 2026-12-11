@@ -11,6 +11,10 @@ jobs:
     name: Build user DMG for Apple Silicon
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      # Homebrew openssl@4 on the runner breaks the llama.cpp CMake build.
+      # The workers need no HTTPS client, so build without OpenSSL.
+      CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: "ON"
 
     steps:
       - name: Check out source
