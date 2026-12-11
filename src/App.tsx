@@ -21,6 +21,7 @@ import { createClipboardPaster } from "./clipboard";
 import { polishTranscript, type ProcessingLevel } from "./text";
 import { applyProfile, lookupProfile, type AppProfile } from "./appProfiles";
 import AppProfilesSettings from "./AppProfilesSettings";
+import { useHistory } from "./hooks/useHistory";
 import { useSettings } from "./hooks/useSettings";
 import type { RecordingMode, Settings, SilenceSeconds, TranslationLanguage } from "./settings";
 import {
@@ -42,16 +43,6 @@ import {
   type ShortcutState,
 } from "./shortcuts";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "./cancelDictation";
-import {
-  addHistoryEntry,
-  applyRetention,
-  clearHistory,
-  loadHistory,
-  normalizeRetention,
-  removeHistoryEntry,
-  saveHistory,
-  type DictationEntry,
-} from "./history";
 import { disposeWhenUnmounted } from "./events";
 import { whisperActionPresentation, type WhisperAction } from "./whisperModels";
 import { benchmarkLines, type BenchmarkReport } from "./benchmark";
@@ -108,14 +99,15 @@ export default function App() {
   const [settings, setSettings] = useSettings();
   const [raw, setRaw] = useState("");
   const [text, setText] = useState("");
-  const [history, setHistory] = useState<DictationEntry[]>(() =>
-    loadHistory(
-      normalizeRetention({
-        maxEntries: settings.historyMaxEntries,
-        maxAgeDays: settings.historyMaxAgeDays,
-      }),
-    ),
-  );
+  const {
+    history,
+    addEntry: addHistoryItem,
+    removeEntry: removeHistoryItem,
+    clearAll: clearAllHistory,
+    retentionDraft,
+    setRetentionDraft,
+    commitRetentionDraft,
+  } = useHistory(settings, setSettings);
   const [historyQuery, setHistoryQuery] = useState("");
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -233,59 +225,6 @@ export default function App() {
       .then(setAppVersion)
       .catch(() => setAppVersion("unbekannt"));
   }, []);
-  // Apply the retention limits when the user changes them, and keep the latest limits for the dictation callbacks.
-  const retention = normalizeRetention({
-    maxEntries: settings.historyMaxEntries,
-    maxAgeDays: settings.historyMaxAgeDays,
-  });
-  const retentionRef = useRef(retention);
-  retentionRef.current = retention;
-  const [retentionDraft, setRetentionDraft] = useState({
-    entries: String(retention.maxEntries),
-    days: String(retention.maxAgeDays),
-  });
-  // Commit the typed limits on blur, so a partial number such as "1" of "10" deletes no entry.
-  function commitRetentionDraft() {
-    // An empty or non-numeric field keeps the previous value.
-    const draftNumber = (draft: string, previous: number) => {
-      const value = Number(draft);
-      return draft.trim() === "" || !Number.isFinite(value) ? previous : value;
-    };
-    const next = normalizeRetention({
-      maxEntries: draftNumber(retentionDraft.entries, retention.maxEntries),
-      maxAgeDays: draftNumber(retentionDraft.days, retention.maxAgeDays),
-    });
-    const deleted = history.length - applyRetention(history, next).length;
-    if (
-      deleted > 0 &&
-      !confirm(
-        `Mit diesen Limits löscht Voicely ${deleted} gespeicherte${deleted === 1 ? "s Diktat" : " Diktate"} unwiderruflich. Fortfahren?`,
-      )
-    ) {
-      setRetentionDraft({
-        entries: String(retention.maxEntries),
-        days: String(retention.maxAgeDays),
-      });
-      return;
-    }
-    setSettings((current) => ({
-      ...current,
-      historyMaxEntries: next.maxEntries,
-      historyMaxAgeDays: next.maxAgeDays,
-    }));
-    setRetentionDraft({ entries: String(next.maxEntries), days: String(next.maxAgeDays) });
-  }
-  // Skip the save for the loaded list, so an unreadable stored value stays untouched until the first change.
-  const initialHistoryRef = useRef(history);
-  // Apply the limits and save the history after each change. The state updaters stay free of side effects.
-  useEffect(() => {
-    const kept = applyRetention(history, retention);
-    if (kept.length !== history.length) {
-      setHistory(kept);
-      return;
-    }
-    if (history !== initialHistoryRef.current) saveHistory(history);
-  }, [history, retention.maxEntries, retention.maxAgeDays]);
   useEffect(() => {
     if (!navigator.permissions) {
       setMicrophonePermission("unsupported");
@@ -580,20 +519,14 @@ export default function App() {
       setCorrectionBaseline({ id: entryId, polished });
       setRaw(output);
       setText(polished);
-      setHistory((current) =>
-        addHistoryEntry(
-          current,
-          {
-            id: entryId,
-            createdAt,
-            text: polished,
-            raw: output,
-            language: detectedLanguage,
-            durationSeconds,
-          },
-          retentionRef.current,
-        ),
-      );
+      addHistoryItem({
+        id: entryId,
+        createdAt,
+        text: polished,
+        raw: output,
+        language: detectedLanguage,
+        durationSeconds,
+      });
       // Hide the overlay before the paste step so it cannot take focus from the target app.
       void invoke("hide_dictation_overlay");
       if (settings.autoPasteEnabled && systemStatus?.accessibilityGranted) {
@@ -2316,8 +2249,7 @@ export default function App() {
               className="clear-history"
               onClick={() => {
                 if (confirm("Alle lokalen Diktate löschen?")) {
-                  clearHistory();
-                  setHistory([]);
+                  clearAllHistory();
                 }
               }}
             >
@@ -2360,10 +2292,7 @@ export default function App() {
                     Öffnen
                   </button>
                   <button onClick={() => void writeText(entry.text)}>Kopieren</button>
-                  <button
-                    className="delete-history"
-                    onClick={() => setHistory((current) => removeHistoryEntry(current, entry.id))}
-                  >
+                  <button className="delete-history" onClick={() => removeHistoryItem(entry.id)}>
                     Löschen
                   </button>
                 </span>

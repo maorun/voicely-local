@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addHistoryEntry,
   applyRetention,
+  countRemovedByRetention,
   loadHistory,
   normalizeRetention,
+  parseRetentionDraft,
   removeHistoryEntry,
   saveHistory,
   type DictationEntry,
@@ -191,5 +193,45 @@ describe("history retention", () => {
       maxEntries: 1,
       maxAgeDays: 0,
     });
+  });
+});
+
+describe("parseRetentionDraft", () => {
+  const current = { maxEntries: 50, maxAgeDays: 7 };
+  it("keeps the previous value for an empty or non-numeric field", () => {
+    expect(parseRetentionDraft({ entries: "", days: "abc" }, current)).toEqual(current);
+    expect(parseRetentionDraft({ entries: "  ", days: "x1" }, current)).toEqual(current);
+  });
+  it("keeps the previous value for an infinite number", () => {
+    expect(parseRetentionDraft({ entries: "1e999", days: "-1e999" }, current)).toEqual(current);
+  });
+  it("falls back for negative numbers and floors fractions", () => {
+    expect(parseRetentionDraft({ entries: "-5", days: "-5" }, current)).toEqual({
+      maxEntries: 100,
+      maxAgeDays: 0,
+    });
+    expect(parseRetentionDraft({ entries: "2.5", days: "3.9" }, current)).toEqual({
+      maxEntries: 2,
+      maxAgeDays: 3,
+    });
+  });
+  it("normalizes typed numbers", () => {
+    expect(parseRetentionDraft({ entries: "20", days: "0" }, current)).toEqual({
+      maxEntries: 20,
+      maxAgeDays: 0,
+    });
+    expect(parseRetentionDraft({ entries: "5000", days: "3" }, current)).toEqual({
+      maxEntries: 1000,
+      maxAgeDays: 3,
+    });
+  });
+});
+
+describe("countRemovedByRetention", () => {
+  it("counts the entries that the new limits delete", () => {
+    const entries = [entry("a", 0), entry("b", 1), entry("c", 10)];
+    expect(countRemovedByRetention(entries, { maxEntries: 100, maxAgeDays: 0 }, NOW)).toBe(0);
+    expect(countRemovedByRetention(entries, { maxEntries: 2, maxAgeDays: 0 }, NOW)).toBe(1);
+    expect(countRemovedByRetention(entries, { maxEntries: 100, maxAgeDays: 5 }, NOW)).toBe(1);
   });
 });
