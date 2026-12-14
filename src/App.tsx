@@ -21,6 +21,7 @@ import { polishTranscript, type ProcessingLevel } from "./text";
 import { applyProfile, lookupProfile, type AppProfile } from "./appProfiles";
 import AppProfilesSettings from "./AppProfilesSettings";
 import { useHistory } from "./hooks/useHistory";
+import { useModelManager } from "./hooks/useModelManager";
 import { useShortcutRegistrations } from "./hooks/useShortcutRegistrations";
 import { useSettings } from "./hooks/useSettings";
 import type { RecordingMode, Settings, SilenceSeconds, TranslationLanguage } from "./settings";
@@ -35,10 +36,10 @@ import {
 import DictionaryEditor from "./DictionaryEditor";
 import Onboarding from "./Onboarding";
 import VoiceCommandsSettings from "./VoiceCommandsSettings";
+import ModelManager from "./views/ModelManager";
 import { acceleratorFromKeyboardEvent, type ShortcutState } from "./shortcuts";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
-import { whisperActionPresentation, type WhisperAction } from "./whisperModels";
 import { benchmarkLines, type BenchmarkReport } from "./benchmark";
 import {
   applyLearnedRules,
@@ -63,18 +64,7 @@ function emitDictationPhase(phase: DictationPhase) {
 
 type TranscriptionResponse = { text: string; language: string };
 type EngineStatus = { ready: boolean; message: string };
-type TextModel = {
-  id: string;
-  name: string;
-  description: string;
-  sizeMb: number;
-  installed: boolean;
-  active: boolean;
-  installedBytes: number;
-  partialBytes: number;
-};
 type RewriteToken = { requestId: string; token: string };
-type DownloadProgress = { modelId: string; downloadedBytes: number; totalBytes?: number };
 type SystemStatus = {
   whisperReady: boolean;
   whisperWorkerReady: boolean;
@@ -112,21 +102,12 @@ export default function App() {
   const [benchmarkMessage, setBenchmarkMessage] = useState("");
   const [benchmarkLineList, setBenchmarkLines] = useState<string[]>([]);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
-  const [textModels, setTextModels] = useState<TextModel[]>([]);
-  const [modelAction, setModelAction] = useState<string | null>(null);
-  const [modelMessage, setModelMessage] = useState("");
-  const [downloadProgress, setDownloadProgress] = useState<Record<string, DownloadProgress>>({});
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartMessage, setAutostartMessage] = useState("");
-  const [whisperModels, setWhisperModels] = useState<TextModel[]>([]);
-  const [whisperAction, setWhisperAction] = useState<WhisperAction>(null);
-  const [whisperMessage, setWhisperMessage] = useState("");
   const [toast, setToast] = useState<{ title: string; subtitle: string } | null>(null);
-  const [modelWarming, setModelWarming] = useState(false);
   const [capturingShortcut, setCapturingShortcut] = useState(false);
   const [commandDraft, setCommandDraft] = useState({ phrase: "", appPath: "" });
   const [shortcutMessage, setShortcutMessage] = useState("");
-  const activationTimeoutRef = useRef<number | null>(null);
   const [shortcutDraft, setShortcutDraft] = useState(settings.shortcut);
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [onboarding, setOnboarding] = useState(
@@ -253,24 +234,13 @@ export default function App() {
       })
       .catch((error) => setStatus(`Engine konnte nicht geladen werden: ${String(error)}`));
     invoke<SystemStatus>("get_system_status").then(setSystemStatus);
-    invoke<TextModel[]>("list_text_models")
-      .then(setTextModels)
-      .catch((error) => setModelMessage(String(error)));
-    invoke<TextModel[]>("list_whisper_models")
-      .then(setWhisperModels)
-      .catch((error) => setWhisperMessage(String(error)));
-    setModelWarming(true);
-    void invoke<boolean>("warm_up_text_model")
-      .then((warmed) => {
-        if (warmed)
-          setToast({
-            title: "Lokales Schreibmodell ist bereit",
-            subtitle: "Kürzen, Übersetzen und Co. starten jetzt sofort.",
-          });
-      })
-      .catch(() => undefined)
-      .finally(() => setModelWarming(false));
   }, []);
+  const modelManager = useModelManager({
+    wifiOnlyDownloads: settings.wifiOnlyDownloads,
+    setToast,
+    refreshSystemStatus,
+  });
+  const { modelWarming } = modelManager;
   useEffect(() => {
     void isAutostartEnabled()
       .then(setAutostartEnabled)
@@ -296,29 +266,6 @@ export default function App() {
           setText((current) => current + event.payload.token);
         }
       }),
-    );
-  }, []);
-  useEffect(() => {
-    return disposeWhenUnmounted(
-      listen<DownloadProgress>("model-download-progress", (event) =>
-        setDownloadProgress((current) => ({ ...current, [event.payload.modelId]: event.payload })),
-      ),
-    );
-  }, []);
-  useEffect(() => {
-    return disposeWhenUnmounted(
-      listen<{ modelId: string; phase: string; message: string }>(
-        "model-activation-status",
-        (event) => {
-          setModelMessage(event.payload.message);
-          if (event.payload.phase === "activated" || event.payload.phase === "error") {
-            if (activationTimeoutRef.current) {
-              window.clearTimeout(activationTimeoutRef.current);
-              activationTimeoutRef.current = null;
-            }
-          }
-        },
-      ),
     );
   }, []);
   const {
@@ -1025,108 +972,6 @@ export default function App() {
       setStatus(error instanceof Error ? error.message : String(error));
     }
   }
-  async function manageModel(model: TextModel) {
-    setModelAction(model.id);
-    setModelMessage(model.installed ? `Prüfsumme von ${model.name} wird überprüft …` : "");
-    if (activationTimeoutRef.current) window.clearTimeout(activationTimeoutRef.current);
-    activationTimeoutRef.current = window.setTimeout(
-      () =>
-        setModelMessage(
-          `${model.name} braucht ungewöhnlich lange. Der Vorgang läuft im Hintergrund weiter — du kannst warten oder es später erneut versuchen.`,
-        ),
-      20_000,
-    );
-    try {
-      const command = model.installed ? "select_text_model" : "download_text_model";
-      const models = await invoke<TextModel[]>(command, {
-        modelId: model.id,
-        wifiOnly: settings.wifiOnlyDownloads,
-      });
-      setTextModels(models);
-      const message = model.installed
-        ? `${model.name} ist jetzt aktiv.`
-        : `${model.name} wurde lokal installiert und aktiviert.`;
-      setModelMessage(message);
-      setToast({
-        title: message,
-        subtitle: "Wird jetzt im Hintergrund für schnellere Antworten vorbereitet …",
-      });
-      setModelWarming(true);
-      void invoke<boolean>("warm_up_text_model")
-        .catch(() => undefined)
-        .finally(() => setModelWarming(false));
-    } catch (error) {
-      setModelMessage(String(error));
-    } finally {
-      setModelAction(null);
-      if (activationTimeoutRef.current) {
-        window.clearTimeout(activationTimeoutRef.current);
-        activationTimeoutRef.current = null;
-      }
-    }
-  }
-  async function cancelModelDownload(modelId: string) {
-    await invoke("cancel_text_model_download", { modelId });
-    setModelMessage("Download wird abgebrochen — der bisherige Fortschritt bleibt erhalten.");
-  }
-  async function deleteModel(model: TextModel) {
-    if (!confirm(`${model.name} inklusive lokaler Modelldatei löschen?`)) return;
-    try {
-      const models = await invoke<TextModel[]>("delete_text_model", { modelId: model.id });
-      setTextModels(models);
-      setModelMessage(`${model.name} wurde lokal gelöscht.`);
-    } catch (error) {
-      setModelMessage(String(error));
-    }
-  }
-  async function manageWhisperModel(model: TextModel) {
-    const action: Exclude<WhisperAction, null> = {
-      modelId: model.id,
-      kind: model.installed ? "activate" : "download",
-    };
-    setWhisperAction(action);
-    setDownloadProgress((current) => {
-      const next = { ...current };
-      delete next[model.id];
-      return next;
-    });
-    setWhisperMessage(
-      whisperActionPresentation(model.id, model.name, model.installed, model.active, action)
-        .statusMessage ?? "",
-    );
-    try {
-      const command = model.installed ? "select_whisper_model" : "download_whisper_model";
-      const models = await invoke<TextModel[]>(command, {
-        modelId: model.id,
-        wifiOnly: settings.wifiOnlyDownloads,
-      });
-      setWhisperModels(models);
-      const message = `${model.name} ist jetzt aktiv. Neue Diktate verwenden das Modell sofort.`;
-      setWhisperMessage(message);
-      setToast({
-        title: `${model.name} ist jetzt aktiv`,
-        subtitle: "Neue Diktate nutzen ab sofort dieses lokale Modell.",
-      });
-      void refreshSystemStatus();
-    } catch (error) {
-      setWhisperMessage(`Aktion fehlgeschlagen: ${String(error)}`);
-    } finally {
-      setWhisperAction(null);
-    }
-  }
-  async function cancelWhisperModelDownload(modelId: string) {
-    await invoke("cancel_text_model_download", { modelId });
-    setWhisperMessage("Download wird abgebrochen — der bisherige Fortschritt bleibt erhalten.");
-  }
-  async function deleteWhisperModel(model: TextModel) {
-    if (!confirm(`${model.name} lokal löschen?`)) return;
-    try {
-      setWhisperModels(await invoke<TextModel[]>("delete_whisper_model", { modelId: model.id }));
-      setWhisperMessage(`${model.name} wurde lokal gelöscht.`);
-    } catch (error) {
-      setWhisperMessage(String(error));
-    }
-  }
   async function rewrite(action: "shorten" | "professional" | "email" | "bullets" | "translate") {
     if (!text) return;
     const source = text;
@@ -1183,9 +1028,6 @@ export default function App() {
     } catch {
       setSystemStatus(null);
     }
-  }
-  function formatBytes(bytes: number) {
-    return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
   }
   function toggleCorrectionMemory(enabled: boolean) {
     if (
@@ -1316,11 +1158,11 @@ export default function App() {
           onCaptureShortcut={captureShortcut}
           onShortcutChange={setShortcutDraft}
           onSaveShortcut={saveShortcut}
-          models={textModels}
-          modelAction={modelAction}
-          onManageModel={manageModel}
-          downloadProgress={downloadProgress}
-          onCancelDownload={cancelModelDownload}
+          models={modelManager.textModels}
+          modelAction={modelManager.modelAction}
+          onManageModel={modelManager.manageModel}
+          downloadProgress={modelManager.downloadProgress}
+          onCancelDownload={modelManager.cancelModelDownload}
           onFinish={() => {
             localStorage.setItem("voicely-onboarding-completed", "true");
             setOnboarding(false);
@@ -1529,178 +1371,11 @@ export default function App() {
           }}
           onSetCommandEditDraft={setCommandEditDraft}
         />
-        <details>
-          <summary>
-            Transkriptionsqualität <span>⌄</span>
-          </summary>
-          <p>
-            Whisper Small ist in der App enthalten und sofort offline nutzbar. Schnellere oder
-            präzisere Profile werden erst nach deiner Auswahl lokal geladen und danach automatisch
-            aktiviert.
-          </p>
-          {whisperMessage && (
-            <p className="model-message" role="status" aria-live="polite">
-              {whisperMessage}
-            </p>
-          )}
-          <div className="model-list">
-            {whisperModels.map((model) => {
-              const progress = downloadProgress[model.id];
-              const presentation = whisperActionPresentation(
-                model.id,
-                model.name,
-                model.installed,
-                model.active,
-                whisperAction,
-              );
-              const downloading = presentation.downloading;
-              const percent = progress?.totalBytes
-                ? Math.min(100, Math.round((progress.downloadedBytes / progress.totalBytes) * 100))
-                : undefined;
-              return (
-                <div className={model.active ? "model active-model" : "model"} key={model.id}>
-                  <div>
-                    <strong>
-                      {model.name}
-                      {model.active && " · Aktiv"}
-                    </strong>
-                    <span>
-                      {model.description} · ca. {model.sizeMb} MB
-                      {model.installed
-                        ? " · lokal verfügbar"
-                        : model.partialBytes
-                          ? " · fortsetzbar"
-                          : ""}
-                    </span>
-                    {downloading && (
-                      <div className="download-progress">
-                        <i style={{ width: `${percent ?? 0}%` }} />
-                        <small>
-                          {percent === 100
-                            ? "Prüfsumme wird überprüft …"
-                            : percent !== undefined
-                              ? `${percent}% geladen`
-                              : "Download wird vorbereitet …"}
-                        </small>
-                      </div>
-                    )}
-                  </div>
-                  {downloading ? (
-                    <button
-                      className="cancel-download"
-                      onClick={() => void cancelWhisperModelDownload(model.id)}
-                    >
-                      {presentation.buttonLabel}
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => void manageWhisperModel(model)}
-                      disabled={whisperAction !== null || model.active}
-                    >
-                      {presentation.buttonLabel}
-                    </button>
-                  )}
-                  {model.installed && !model.active && model.id !== "whisper-small" && (
-                    <button
-                      className="delete-model"
-                      onClick={() => void deleteWhisperModel(model)}
-                      disabled={whisperAction !== null}
-                    >
-                      Löschen
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <label className="wifi-only">
-            <input
-              type="checkbox"
-              checked={settings.wifiOnlyDownloads}
-              onChange={(event) => update("wifiOnlyDownloads", event.target.checked)}
-            />{" "}
-            Große Modelldownloads nur über WLAN{" "}
-            <span>Verhindert versehentliche Downloads über mobile Hotspots.</span>
-          </label>
-        </details>
-        <details>
-          <summary>
-            Lokale Schreibmodelle <span>⌄</span>
-          </summary>
-          <p>
-            Optional für freie Umformulierungen wie „kürzer“, „professioneller“ oder „als E-Mail“.
-            Die Modelle werden erst nach deiner Auswahl heruntergeladen und verbleiben auf diesem
-            Gerät.
-          </p>
-          <div className="model-list">
-            {textModels.map((model) => {
-              const progress = downloadProgress[model.id];
-              const downloading = modelAction === model.id && !model.installed;
-              const percent = progress?.totalBytes
-                ? Math.min(100, Math.round((progress.downloadedBytes / progress.totalBytes) * 100))
-                : undefined;
-              return (
-                <div className={model.active ? "model active-model" : "model"} key={model.id}>
-                  <div>
-                    <strong>
-                      {model.name}
-                      {model.active && " · Aktiv"}
-                    </strong>
-                    <span>
-                      {model.description} · ca. {(model.sizeMb / 1000).toFixed(1)} GB
-                      {model.installedBytes
-                        ? ` · lokal ${formatBytes(model.installedBytes)}`
-                        : model.partialBytes
-                          ? ` · ${formatBytes(model.partialBytes)} fortsetzbar`
-                          : ""}
-                    </span>
-                    {downloading && (
-                      <div className="download-progress">
-                        <i style={{ width: `${percent ?? 0}%` }} />
-                        <small>
-                          {percent === 100
-                            ? "Prüfsumme wird überprüft …"
-                            : `${formatBytes(progress?.downloadedBytes ?? 0)}${progress?.totalBytes ? ` / ${formatBytes(progress.totalBytes)} · ${percent}%` : " heruntergeladen"}`}
-                        </small>
-                      </div>
-                    )}
-                  </div>
-                  {downloading ? (
-                    <button
-                      className="cancel-download"
-                      onClick={() => void cancelModelDownload(model.id)}
-                    >
-                      Abbrechen
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => manageModel(model)}
-                      disabled={modelAction !== null || model.active}
-                    >
-                      {modelAction === model.id
-                        ? "Prüfe …"
-                        : model.active
-                          ? "Aktiv"
-                          : model.installed
-                            ? "Aktivieren"
-                            : "Herunterladen"}
-                    </button>
-                  )}
-                  {model.installed && !model.active && (
-                    <button
-                      className="delete-model"
-                      onClick={() => void deleteModel(model)}
-                      disabled={modelAction !== null}
-                    >
-                      Löschen
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {modelMessage && <p className="model-message">{modelMessage}</p>}
-        </details>
+        <ModelManager
+          models={modelManager}
+          wifiOnlyDownloads={settings.wifiOnlyDownloads}
+          onWifiOnlyDownloadsChange={(enabled) => update("wifiOnlyDownloads", enabled)}
+        />
         <details>
           <summary>
             Aufnahme-Shortcut und Berechtigungen <span>⌄</span>
