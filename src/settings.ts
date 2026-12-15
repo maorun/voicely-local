@@ -2,6 +2,7 @@ import { sanitizeProfiles, type AppProfile } from "./appProfiles";
 import type { AudioProcessing } from "./audio";
 import { DEFAULT_MEMORY_URL } from "./correctionMemory";
 import type { ProcessingLevel } from "./text";
+import { sanitizeUserActions, type UserAction } from "./userActions";
 import { normalizeTerms } from "./vocabulary";
 
 export type RecordingMode = "toggle" | "pushToTalk";
@@ -32,6 +33,7 @@ export type Settings = {
   historyMaxEntries: number;
   historyMaxAgeDays: number;
   whisperVocabulary: string[];
+  userActions: UserAction[];
 };
 
 /** The part of `Storage` that the settings code uses. */
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   historyMaxEntries: 100,
   historyMaxAgeDays: 0,
   whisperVocabulary: [],
+  userActions: [],
 };
 
 /** Reads the stored settings, applies the one-time migrations and sanitizes the lists. */
@@ -80,6 +83,7 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   }
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);
+  loaded.userActions = sanitizeUserActions(loaded.userActions);
   return loaded;
 }
 

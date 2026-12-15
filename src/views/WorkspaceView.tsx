@@ -1,5 +1,6 @@
 import type { RewriteAction } from "../hooks/useDictation";
 import type { Settings, TranslationLanguage } from "../settings";
+import type { UserAction } from "../userActions";
 
 type WorkspaceViewProps = {
   settings: Settings;
@@ -16,7 +17,7 @@ type WorkspaceViewProps = {
   toggleRecording: () => Promise<void>;
   toggleShortcut: () => Promise<void>;
   retainCorrection: (current: string) => void;
-  rewrite: (action: RewriteAction) => void;
+  rewrite: (action: RewriteAction | UserAction) => void;
   cancelRewrite: () => void;
   autoPaste: () => void;
   copy: () => void;
@@ -130,6 +131,17 @@ export default function WorkspaceView({
           <button onClick={() => rewrite("translate")} disabled={!text || busy}>
             Übersetzen
           </button>
+          {settings.userActions.map((action) => (
+            <button
+              key={action.id}
+              className="user-action"
+              onClick={() => rewrite(action)}
+              disabled={!text || busy}
+              title={action.instruction}
+            >
+              {action.name}
+            </button>
+          ))}
           {rewriting && (
             <button className="cancel-rewrite" onClick={cancelRewrite}>
               Umformulieren abbrechen
