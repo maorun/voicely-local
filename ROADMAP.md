@@ -56,23 +56,6 @@ No open entry.
 - **Goal:** Add an export action that writes the selected entries as Markdown or JSON to a user-selected local path. Export text and metadata only.
 - **Acceptance test:** A unit test builds the Markdown export of 2 entries and expects the text, the date and the word count. The export holds no audio field.
 
-### Split App.tsx into hooks and view components
-
-- **Rank:** Feature model. Total 24/40 (dictation 3, privacy 7, harmony 8, safety 6). Effort L. Estimate.
-- **Area:** tech-debt, ui, tests.
-- **Code:** `src/App.tsx`, new `src/settings.ts`, new `src/hooks/`, new `src/views/`.
-- **Problem:** `src/App.tsx` holds the recording workflow, the settings, the model manager, the history, the diagnostics, the correction memory and the Tauri event handling in one component. The file has 76 KB, 25 imports, 35 hooks and 14 `invoke` calls. No test covers this file, and each change has a large blast radius.
-- **Goal:** Move each concern into its own hook and view, one pull request per step:
-  - Move the settings load, the migrations and the persistence into a pure `loadSettings` and `saveSettings` in `src/settings.ts`, and wrap them in `useSettings`.
-  - Move the history state and the retention logic into `useHistory`.
-  - Move the dictation and command shortcut registrations into `useShortcutRegistrations`. Keep one owner for each `ShortcutRegistration`, and keep the two shortcuts independent.
-  - Move the model list, the downloads, the activation and the warm-up into `useModelManager` and `src/views/ModelManager.tsx`.
-  - Move the diagnostic log and the benchmark into `useDiagnostics` and `src/views/DiagnosticsView.tsx`.
-  - Move the recording, the transcription, the rewrite and the paste into `useDictation`. Keep the request IDs, the cancel path and the original text until the stream completes.
-  - Move the settings JSX into `src/views/SettingsView.tsx`.
-  Keep each typed Tauri payload and each event name unchanged. Change no behavior.
-- **Acceptance test:** A unit test of `loadSettings` covers the auto-paste migration, the profile sanitizing and an unknown stored field. `npm test` and `npm run build` pass after each step. `src/App.tsx` keeps only the composition of hooks and views, with less than 300 lines after formatting. A manual test of the installed bundle confirms dictation, cancel, auto-paste, both shortcuts and a model switch.
-
 ### Resume an interrupted model download after a restart
 
 - **Rank:** Feature model. Total 23/40 (dictation 6, privacy 6, harmony 6, safety 5). Effort M. Estimate.
