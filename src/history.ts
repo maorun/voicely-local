@@ -117,3 +117,36 @@ function isEntry(value: unknown): value is DictationEntry {
     typeof value.createdAt === "string",
   );
 }
+
+export type HistoryExportFormat = "markdown" | "json";
+
+const countWords = (value: string) => value.trim().split(/\s+/).filter(Boolean).length;
+
+// The export holds text and metadata only. It never holds an audio field.
+function exportRecord(entry: DictationEntry) {
+  return {
+    id: entry.id,
+    createdAt: entry.createdAt,
+    language: entry.language,
+    wordCount: countWords(entry.text ?? ""),
+    ...(entry.durationSeconds === undefined ? {} : { durationSeconds: entry.durationSeconds }),
+    text: entry.text,
+    raw: entry.raw,
+  };
+}
+
+// Build the file content of an export. The entries keep their order. The Markdown output does not escape the dictated text.
+export function buildHistoryExport(entries: DictationEntry[], format: HistoryExportFormat): string {
+  const records = entries.map(exportRecord);
+  if (format === "json") return `${JSON.stringify(records, null, 2)}\n`;
+  const sections = records.map((record) => {
+    const meta = [
+      `Datum: ${record.createdAt}`,
+      `Sprache: ${(record.language || "de").toUpperCase()}`,
+      `Wörter: ${record.wordCount}`,
+    ];
+    if (record.durationSeconds !== undefined) meta.push(`Dauer: ${record.durationSeconds} s`);
+    return `## ${record.createdAt}\n\n${meta.map((line) => `- ${line}`).join("\n")}\n\n${record.text}\n`;
+  });
+  return `# Voicely Verlauf\n\n${sections.join("\n")}`;
+}

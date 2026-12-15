@@ -383,6 +383,46 @@ fn append_diagnostic_log(app: &AppHandle, message: &str) {
 fn read_diagnostic_log(app: AppHandle) -> String { app.path().app_cache_dir().ok().and_then(|cache| fs::read_to_string(cache.join("diagnostics.log")).ok()).unwrap_or_else(|| "Noch keine lokalen Diagnoseeinträge.".into()) }
 #[tauri::command]
 fn log_diagnostic(app: AppHandle, message: String) { append_diagnostic_log(&app, &message); }
+// Check the export format and the size. The format selects the file extension.
+fn history_export_extension(format: &str, content_len: usize) -> Result<&'static str, String> {
+    if content_len > 10 * 1024 * 1024 { return Err("Der Export ist zu groß.".into()); }
+    match format { "markdown" => Ok("md"), "json" => Ok("json"), _ => Err("Unbekanntes Exportformat.".into()) }
+}
+// Add the format extension only when the picked name has no extension, so the dialog confirmation covers the written file.
+fn history_export_target(mut picked: std::path::PathBuf, extension: &str) -> std::path::PathBuf {
+    if picked.extension().is_none() { picked.as_mut_os_string().push(format!(".{extension}")); }
+    picked
+}
+// Write through a new temporary file in the same directory, so a failed write never truncates an existing file.
+fn write_export_atomically(target: &std::path::Path, content: &str) -> Result<(), String> {
+    use std::io::Write;
+    if fs::symlink_metadata(target).map(|m| m.file_type().is_symlink()).unwrap_or(false) { return Err("Der Export schreibt nicht in einen Symlink.".into()); }
+    let mut temp = target.as_os_str().to_owned();
+    temp.push(".part");
+    let temp = std::path::PathBuf::from(temp);
+    let _ = fs::remove_file(&temp);
+    let result = fs::OpenOptions::new().write(true).create_new(true).open(&temp)
+        .and_then(|mut file| { file.write_all(content.as_bytes())?; file.sync_all() })
+        .and_then(|_| fs::rename(&temp, target));
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result.map_err(|e| e.to_string())
+}
+// The save dialog runs in Rust, so the WebView never chooses the target path. Returns false when the user cancels.
+#[tauri::command]
+async fn export_history_file(app: AppHandle, content: String, format: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let extension = history_export_extension(&format, content.len())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file()
+            .set_file_name(format!("voicely-verlauf.{extension}"))
+            .add_filter(if extension == "json" { "JSON" } else { "Markdown" }, &[extension])
+            .blocking_save_file();
+        let Some(path) = picked else { return Ok(false) };
+        let target = history_export_target(path.into_path().map_err(|e| e.to_string())?, extension);
+        write_export_atomically(&target, &content)?;
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
 #[tauri::command]
 fn clear_diagnostic_log(app: AppHandle) { if let Ok(cache) = app.path().app_cache_dir() { let _ = fs::remove_file(cache.join("diagnostics.log")); } }
 
@@ -956,14 +996,14 @@ pub fn run() {
             .always_on_top(true).skip_taskbar(true).resizable(false).visible(false).build()?;
         tray::setup(app.handle())?;
         Ok(())
-    }).plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| {
+    }).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| {
         let state = match event.state {
             tauri_plugin_global_shortcut::ShortcutState::Pressed => "Pressed",
             tauri_plugin_global_shortcut::ShortcutState::Released => "Released",
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -1190,6 +1230,39 @@ mod tests {
         fs::write(&path, b"abcd").expect("resize test model");
         assert!(!has_verification_marker(&path, checksum));
         fs::remove_dir_all(&directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn history_export_extension_follows_the_format_and_caps_the_size() {
+        assert_eq!(history_export_extension("markdown", 10), Ok("md"));
+        assert_eq!(history_export_extension("json", 10), Ok("json"));
+        assert!(history_export_extension("html", 10).is_err());
+        assert!(history_export_extension("json", 10 * 1024 * 1024 + 1).is_err());
+    }
+
+    #[test]
+    fn history_export_target_adds_an_extension_only_when_missing() {
+        let target = |name: &str| history_export_target(std::path::PathBuf::from(name), "md");
+        assert_eq!(target("/tmp/a"), std::path::PathBuf::from("/tmp/a.md"));
+        assert_eq!(target("/tmp/a.md"), std::path::PathBuf::from("/tmp/a.md"));
+        assert_eq!(target("/tmp/a.MD"), std::path::PathBuf::from("/tmp/a.MD"));
+        assert_eq!(target("/tmp/a.txt"), std::path::PathBuf::from("/tmp/a.txt"));
+    }
+
+    #[test]
+    fn export_write_replaces_the_file_and_refuses_a_symlink() {
+        let dir = std::env::temp_dir().join(format!("voicely-export-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("verlauf.md");
+        write_export_atomically(&target, "eins").unwrap();
+        write_export_atomically(&target, "zwei").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "zwei");
+        assert!(!dir.join("verlauf.md.part").exists());
+        let link = dir.join("link.md");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(write_export_atomically(&link, "drei").is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "zwei");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

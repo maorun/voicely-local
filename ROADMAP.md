@@ -30,15 +30,6 @@ No open entry.
 
 ## Priority 3
 
-### Export the history to a local file
-
-- **Rank:** Feature model. Total 24/40 (dictation 6, privacy 7, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** feature, history, export.
-- **Code:** `src/history.ts`, `src/App.tsx`.
-- **Problem:** The history lives in `localStorage` only. A user cannot move the dictation text into a note app or into a backup.
-- **Goal:** Add an export action that writes the selected entries as Markdown or JSON to a user-selected local path. Export text and metadata only.
-- **Acceptance test:** A unit test builds the Markdown export of 2 entries and expects the text, the date and the word count. The export holds no audio field.
-
 ### Resume an interrupted model download after a restart
 
 - **Rank:** Feature model. Total 23/40 (dictation 6, privacy 6, harmony 6, safety 5). Effort M. Estimate.
