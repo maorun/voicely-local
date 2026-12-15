@@ -1,0 +1,158 @@
+import type { RewriteAction } from "../hooks/useDictation";
+import type { Settings, TranslationLanguage } from "../settings";
+
+type WorkspaceViewProps = {
+  settings: Settings;
+  update: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  ready: boolean;
+  status: string;
+  recording: boolean;
+  busy: boolean;
+  rewriting: boolean;
+  modelWarming: boolean;
+  shortcut: boolean;
+  text: string;
+  setText: (text: string) => void;
+  toggleRecording: () => Promise<void>;
+  toggleShortcut: () => Promise<void>;
+  retainCorrection: (current: string) => void;
+  rewrite: (action: RewriteAction) => void;
+  cancelRewrite: () => void;
+  autoPaste: () => void;
+  copy: () => void;
+};
+
+/** Shows the recorder card and the editor card with the rewrite actions. */
+export default function WorkspaceView({
+  settings,
+  update,
+  ready,
+  status,
+  recording,
+  busy,
+  rewriting,
+  modelWarming,
+  shortcut,
+  text,
+  setText,
+  toggleRecording,
+  toggleShortcut,
+  retainCorrection,
+  rewrite,
+  cancelRewrite,
+  autoPaste,
+  copy,
+}: WorkspaceViewProps) {
+  return (
+    <section className="workspace">
+      <div className="recorder card">
+        <div className="card-top">
+          <div>
+            <p className="label">DIKTAT</p>
+            <h2>
+              {recording
+                ? "Ich höre zu"
+                : busy
+                  ? "Verarbeite Aufnahme"
+                  : ready
+                    ? "Bereit, wenn du es bist"
+                    : "Engine wird eingerichtet"}
+            </h2>
+          </div>
+          <span
+            className={recording ? "live" : busy ? "processing" : "idle"}
+            role="status"
+            aria-live="polite"
+          >
+            {recording ? "● LIVE" : busy ? "◍ VERARBEITUNG" : ready ? "● BEREIT" : "● SETUP"}
+          </span>
+        </div>
+        <button
+          className={recording ? "record active" : "record"}
+          onClick={toggleRecording}
+          disabled={busy || !ready}
+          aria-label="Aufnahme umschalten"
+        >
+          <span>{recording ? "■" : "●"}</span>
+        </button>
+        <p className="status">{status}</p>
+        <button className="shortcut" onClick={toggleShortcut} disabled={!ready}>
+          {shortcut ? `${settings.shortcut} ist aktiv` : "Globalen Shortcut aktivieren"}
+        </button>
+      </div>
+      <div className="editor card">
+        <div className="card-top">
+          <div>
+            <p className="label">AUSGABE</p>
+            <h2>Polierter Text</h2>
+          </div>
+          <span className="editor-selects">
+            <select
+              value={settings.tone}
+              onChange={(e) => update("tone", e.target.value as Settings["tone"])}
+            >
+              <option value="neutral">Neutral</option>
+              <option value="professional">Professionell</option>
+              <option value="casual">Locker</option>
+            </select>
+            <select
+              value={settings.translationLanguage}
+              onChange={(e) => update("translationLanguage", e.target.value as TranslationLanguage)}
+              aria-label="Übersetzungszielsprache"
+              title="Nur für die Aktion Übersetzen"
+            >
+              <option value="de">Übersetzen nach: Deutsch</option>
+              <option value="en">Übersetzen nach: Englisch</option>
+              <option value="fr">→ Französisch</option>
+              <option value="es">→ Spanisch</option>
+            </select>
+          </span>
+        </div>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={(e) => retainCorrection(e.target.value)}
+          placeholder="Dein aufbereiteter Text erscheint hier …"
+        />
+        <div className="rewrite-actions">
+          <button onClick={() => rewrite("shorten")} disabled={!text || busy}>
+            Kürzen
+          </button>
+          <button onClick={() => rewrite("professional")} disabled={!text || busy}>
+            Professioneller
+          </button>
+          <button onClick={() => rewrite("email")} disabled={!text || busy}>
+            Als E-Mail
+          </button>
+          <button onClick={() => rewrite("bullets")} disabled={!text || busy}>
+            Stichpunkte
+          </button>
+          <button onClick={() => rewrite("translate")} disabled={!text || busy}>
+            Übersetzen
+          </button>
+          {rewriting && (
+            <button className="cancel-rewrite" onClick={cancelRewrite}>
+              Umformulieren abbrechen
+            </button>
+          )}
+          {modelWarming && !rewriting && (
+            <span className="warming-note">
+              Lokales Schreibmodell wird im Hintergrund vorbereitet …
+            </span>
+          )}
+        </div>
+        <footer>
+          <span>{text ? `${text.trim().split(/\s+/).length} Wörter` : "Keine Aufnahme"}</span>
+          <span className="output-actions">
+            <button className="paste" onClick={autoPaste} disabled={!text || busy}>
+              In aktive App einfügen
+            </button>
+            <button className="copy" onClick={copy} disabled={!text}>
+              Kopieren ↗
+            </button>
+          </span>
+        </footer>
+      </div>
+    </section>
+  );
+}
