@@ -26,15 +26,7 @@ No open entry.
 
 ## Priority 2
 
-
-### Show the audio level, the elapsed time and a cancel button in the overlay
-
-- **Rank:** Feature model. Total 29/40 (dictation 8, privacy 8, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** feature, overlay, ui.
-- **Code:** `src/DictationOverlay.tsx`, `src/styles.css`, `src/audio.ts`.
-- **Problem:** The overlay does not show the live input level or the recording time. A user cannot see a dead microphone, and cannot stop a recording from the overlay.
-- **Goal:** Draw a level meter from the existing audio level value, show the elapsed seconds, and add a cancel button that discards the recording without a transcription.
-- **Acceptance test:** The overlay shows a moving level during speech. The cancel button stops the recording, writes no history entry and pastes nothing.
+No open entry.
 
 ## Priority 3
 
