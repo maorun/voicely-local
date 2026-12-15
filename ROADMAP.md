@@ -30,15 +30,6 @@ No open entry.
 
 ## Priority 3
 
-### Add user-defined rewrite actions
-
-- **Rank:** Feature model. Total 25/40 (dictation 7, privacy 7, harmony 6, safety 5). Effort M. Estimate.
-- **Area:** feature, llm, settings.
-- **Code:** `src-tauri/src/lib.rs` (`rewrite_instruction`), `src/App.tsx`, `src/whisperModels.ts`.
-- **Problem:** `rewrite_instruction` holds a fixed set of actions. A user cannot add a personal writing action, for example "write a short bug report".
-- **Goal:** Store a local list of user actions with a name and an instruction text. Send the instruction through the existing worker path, and keep the `/no_think` prompt rules.
-- **Acceptance test:** A user action appears in the action list and produces a streamed result. A deleted action disappears without a restart.
-
 ### Export the history to a local file
 
 - **Rank:** Feature model. Total 24/40 (dictation 6, privacy 7, harmony 6, safety 5). Effort S. Estimate.

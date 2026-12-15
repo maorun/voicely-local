@@ -27,6 +27,7 @@ import {
 import { disposeWhenUnmounted } from "../events";
 import type { DictationEntry } from "../history";
 import type { Settings } from "../settings";
+import { rewriteActionArgs, type UserAction } from "../userActions";
 import { polishTranscript } from "../text";
 import { dictationRequest } from "../vocabulary";
 
@@ -466,7 +467,8 @@ export function useDictation({
       setStatus(error instanceof Error ? error.message : String(error));
     }
   }
-  async function rewrite(action: RewriteAction) {
+  /** Runs a built-in action by name, or a user action through the same local worker path. */
+  async function rewrite(action: RewriteAction | UserAction) {
     if (!text) return;
     const source = text;
     retainCorrection(source);
@@ -482,8 +484,7 @@ export function useDictation({
     try {
       const rewritten = await invoke<string>("rewrite_local", {
         text: source,
-        action,
-        targetLanguage: action === "translate" ? settings.translationLanguage : undefined,
+        ...rewriteActionArgs(action, settings.translationLanguage),
         requestId,
         memory: activeMemory,
       });

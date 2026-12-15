@@ -1210,6 +1210,17 @@ legend {
   gap: 6px;
   font-size: 13px;
 }
+.app-profile-form textarea {
+  padding: 9px 10px;
+  border-radius: 10px;
+  resize: vertical;
+  font: inherit;
+}
+.app-profile-list li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .app-profile-form input {
   padding: 9px 10px;
   border-radius: 10px;

@@ -1,5 +1,6 @@
 import type { AudioProcessing } from "../audio";
 import AppProfilesSettings from "../AppProfilesSettings";
+import UserActionsSettings from "../UserActionsSettings";
 import DictionaryEditor from "../DictionaryEditor";
 import type { useAutostart } from "../hooks/useAutostart";
 import type { useCorrectionMemory } from "../hooks/useCorrectionMemory";
@@ -348,6 +349,10 @@ export default function SettingsView({
           profiles={settings.appProfiles}
           defaults={settings}
           onChange={(profiles) => update("appProfiles", profiles)}
+        />
+        <UserActionsSettings
+          actions={settings.userActions}
+          onChange={(actions) => update("userActions", actions)}
         />
         <fieldset className="audio-quality correction-memory">
           <legend>Aus Korrekturen lernen (Hindsight)</legend>

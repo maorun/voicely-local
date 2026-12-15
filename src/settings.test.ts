@@ -74,6 +74,19 @@ describe("loadSettings", () => {
     expect(settings.whisperVocabulary).toEqual([]);
   });
 
+  it("sanitizes stored user actions", () => {
+    const valid = { id: "a", name: "Bug", instruction: "Schreibe einen Bug-Report." };
+    const storage = fakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({
+        userActions: [valid, { id: "b", name: "", instruction: "x" }],
+      }),
+    });
+    expect(loadSettings(storage).userActions).toEqual([valid]);
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: '{"userActions":"x"}' })).userActions,
+    ).toEqual([]);
+  });
+
   it("keeps an unknown stored field and the known fields", () => {
     const storage = fakeStorage({
       [SETTINGS_KEY]: JSON.stringify({ language: "en", futureFlag: 42 }),
