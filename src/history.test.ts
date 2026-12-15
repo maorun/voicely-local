@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addHistoryEntry,
   applyRetention,
+  buildHistoryExport,
   countRemovedByRetention,
   loadHistory,
   normalizeRetention,
@@ -233,5 +234,82 @@ describe("countRemovedByRetention", () => {
     expect(countRemovedByRetention(entries, { maxEntries: 100, maxAgeDays: 0 }, NOW)).toBe(0);
     expect(countRemovedByRetention(entries, { maxEntries: 2, maxAgeDays: 0 }, NOW)).toBe(1);
     expect(countRemovedByRetention(entries, { maxEntries: 100, maxAgeDays: 5 }, NOW)).toBe(1);
+  });
+});
+
+describe("buildHistoryExport", () => {
+  const entries: DictationEntry[] = [
+    {
+      id: "a",
+      createdAt: "2026-11-30T10:00:00.000Z",
+      text: "Das ist ein Test",
+      raw: "das ist ein test",
+      language: "de",
+      durationSeconds: 3,
+    },
+    {
+      id: "b",
+      createdAt: "2026-11-29T09:30:00.000Z",
+      text: "Zwei Wörter",
+      raw: "zwei wörter",
+      language: "en",
+    },
+  ];
+
+  it("builds Markdown with text, date and word count for each entry", () => {
+    const markdown = buildHistoryExport(entries, "markdown");
+    expect(markdown).toContain("Das ist ein Test");
+    expect(markdown).toContain("Zwei Wörter");
+    expect(markdown).toContain("2026-11-30T10:00:00.000Z");
+    expect(markdown).toContain("2026-11-29T09:30:00.000Z");
+    expect(markdown).toContain("Wörter: 4");
+    expect(markdown).toContain("Wörter: 2");
+    expect(markdown).toBe(
+      [
+        "# Voicely Verlauf",
+        "",
+        "## 2026-11-30T10:00:00.000Z",
+        "",
+        "- Datum: 2026-11-30T10:00:00.000Z",
+        "- Sprache: DE",
+        "- Wörter: 4",
+        "- Dauer: 3 s",
+        "",
+        "Das ist ein Test",
+        "",
+        "## 2026-11-29T09:30:00.000Z",
+        "",
+        "- Datum: 2026-11-29T09:30:00.000Z",
+        "- Sprache: EN",
+        "- Wörter: 2",
+        "",
+        "Zwei Wörter",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("drops fields outside the allowlist, for example an audio path", () => {
+    const withAudio = { ...entries[0], audioPath: "/tmp/a.wav" } as DictationEntry;
+    const parsed = JSON.parse(buildHistoryExport([withAudio], "json"));
+    expect(parsed[0]).not.toHaveProperty("audioPath");
+    expect(buildHistoryExport([withAudio], "markdown")).not.toContain("/tmp/a.wav");
+  });
+
+  it("falls back to German for a missing language and handles an empty list", () => {
+    const noLanguage = { ...entries[1], language: "" };
+    expect(buildHistoryExport([noLanguage], "markdown")).toContain("Sprache: DE");
+    expect(JSON.parse(buildHistoryExport([], "json"))).toEqual([]);
+  });
+
+  it("builds JSON with metadata and without an audio field", () => {
+    const parsed = JSON.parse(buildHistoryExport(entries, "json"));
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({ text: "Das ist ein Test", wordCount: 4, durationSeconds: 3 });
+    expect(parsed[1]).toMatchObject({ text: "Zwei Wörter", wordCount: 2 });
+    expect(parsed[1]).not.toHaveProperty("durationSeconds");
+    for (const record of parsed) {
+      expect(Object.keys(record).filter((key) => /audio/i.test(key))).toEqual([]);
+    }
   });
 });

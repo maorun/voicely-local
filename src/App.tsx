@@ -210,6 +210,7 @@ export default function App() {
         }}
         onRemove={history.removeEntry}
         onClearAll={history.clearAll}
+        onStatus={setStatus}
       />
       {toast && (
         <div className="toast" role="status">
