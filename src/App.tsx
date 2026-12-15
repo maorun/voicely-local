@@ -21,6 +21,7 @@ import { polishTranscript, type ProcessingLevel } from "./text";
 import { applyProfile, lookupProfile, type AppProfile } from "./appProfiles";
 import AppProfilesSettings from "./AppProfilesSettings";
 import { useHistory } from "./hooks/useHistory";
+import { useDiagnostics } from "./hooks/useDiagnostics";
 import { useModelManager } from "./hooks/useModelManager";
 import { useShortcutRegistrations } from "./hooks/useShortcutRegistrations";
 import { useSettings } from "./hooks/useSettings";
@@ -36,11 +37,11 @@ import {
 import DictionaryEditor from "./DictionaryEditor";
 import Onboarding from "./Onboarding";
 import VoiceCommandsSettings from "./VoiceCommandsSettings";
+import DiagnosticsView from "./views/DiagnosticsView";
 import ModelManager from "./views/ModelManager";
 import { acceleratorFromKeyboardEvent, type ShortcutState } from "./shortcuts";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
-import { benchmarkLines, type BenchmarkReport } from "./benchmark";
 import {
   applyLearnedRules,
   CorrectionRetainer,
@@ -97,10 +98,7 @@ export default function App() {
   const [rewriting, setRewriting] = useState(false);
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("Integrierte Sprach-Engine wird geprüft …");
-  const [diagnosticLog, setDiagnosticLog] = useState("");
-  const [benchmarking, setBenchmarking] = useState(false);
-  const [benchmarkMessage, setBenchmarkMessage] = useState("");
-  const [benchmarkLineList, setBenchmarkLines] = useState<string[]>([]);
+  const diagnostics = useDiagnostics();
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartMessage, setAutostartMessage] = useState("");
@@ -1796,61 +1794,7 @@ export default function App() {
           </details>
         )}
       </section>
-      <section className="settings">
-        <details>
-          <summary>
-            Technische Diagnose <span>⌄</span>
-          </summary>
-          <p>
-            Lokale Metal- und Worker-Ausgabe für Fehleranalyse. Dieser Bereich ist standardmäßig
-            geschlossen und wird nicht übertragen.
-          </p>
-          <button
-            className="refresh-microphones"
-            onClick={() => void invoke<string>("read_diagnostic_log").then(setDiagnosticLog)}
-          >
-            Logs laden
-          </button>
-          <button
-            className="clear-history"
-            onClick={() => {
-              void invoke("clear_diagnostic_log");
-              setDiagnosticLog("");
-            }}
-          >
-            Logs löschen
-          </button>
-          <button
-            className="refresh-microphones"
-            disabled={benchmarking}
-            onClick={() => {
-              setBenchmarking(true);
-              setBenchmarkMessage(
-                "Messung läuft: Whisper und Schreibmodell werden lokal geladen …",
-              );
-              setBenchmarkLines([]);
-              void invoke<BenchmarkReport>("benchmark_models")
-                .then((report) => {
-                  setBenchmarkLines(benchmarkLines(report));
-                  setBenchmarkMessage("");
-                })
-                .catch((error) => setBenchmarkMessage(String(error)))
-                .finally(() => setBenchmarking(false));
-            }}
-          >
-            Modellgeschwindigkeit messen
-          </button>
-          {benchmarkMessage && <p>{benchmarkMessage}</p>}
-          {benchmarkLineList.length > 0 && (
-            <ul className="benchmark-result">
-              {benchmarkLineList.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          )}
-          {diagnosticLog && <pre className="diagnostic-log">{diagnosticLog}</pre>}
-        </details>
-      </section>
+      <DiagnosticsView diagnostics={diagnostics} />
       <section className="history">
         <div className="history-heading">
           <div>
