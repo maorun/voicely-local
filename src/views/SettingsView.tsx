@@ -8,6 +8,7 @@ import type { SystemStatus } from "../hooks/useEngineStatus";
 import type { useHistory } from "../hooks/useHistory";
 import type { useMicrophone } from "../hooks/useMicrophone";
 import type { useModelManager } from "../hooks/useModelManager";
+import type { useSettingsTransfer } from "../hooks/useSettingsTransfer";
 import type { useShortcutSettings } from "../hooks/useShortcutSettings";
 import type { useVocabulary } from "../hooks/useVocabulary";
 import type { useVoiceCommands } from "../hooks/useVoiceCommands";
@@ -29,6 +30,7 @@ type SettingsViewProps = {
   autostart: ReturnType<typeof useAutostart>;
   recording: boolean;
   shortcutSettings: ReturnType<typeof useShortcutSettings>;
+  settingsTransfer: ReturnType<typeof useSettingsTransfer>;
   memory: ReturnType<typeof useCorrectionMemory>;
   vocabulary: ReturnType<typeof useVocabulary>;
   retention: Pick<
@@ -52,6 +54,7 @@ export default function SettingsView({
   autostart,
   recording,
   shortcutSettings,
+  settingsTransfer,
   memory,
   vocabulary,
   retention,
@@ -540,6 +543,38 @@ export default function SettingsView({
           Aufbereitung funktionieren ohne Internetverbindung. Diktate und Transkripte werden nie
           hochgeladen.
         </p>
+      </details>
+      <details>
+        <summary>
+          Einstellungen sichern <span>⌄</span>
+        </summary>
+        <p>
+          Exportiere deine Einstellungen als JSON-Datei, zum Beispiel für einen neuen Mac. Der
+          Export enthält Wörterbuch, Fachbegriffe, Sprachbefehle, App-Profile, eigene Aktionen und
+          Shortcuts. Mikrofon, Korrekturgedächtnis und Verlaufslimits bleiben lokal. Diktate sind
+          nie enthalten.
+        </p>
+        <div>
+          <button
+            className="refresh-microphones"
+            onClick={() => void settingsTransfer.exportSettings()}
+            disabled={settingsTransfer.transferring}
+          >
+            Einstellungen exportieren
+          </button>
+          <button
+            className="refresh-microphones"
+            onClick={() => void settingsTransfer.importSettings()}
+            disabled={settingsTransfer.transferring || settingsTransfer.importBlocked}
+          >
+            Einstellungen importieren
+          </button>
+        </div>
+        {settingsTransfer.transferMessage && (
+          <p className="shortcut-message" role="status">
+            {settingsTransfer.transferMessage}
+          </p>
+        )}
       </details>
       {raw && (
         <details>

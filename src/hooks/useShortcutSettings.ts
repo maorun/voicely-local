@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import type { Settings } from "../settings";
 import { acceleratorFromKeyboardEvent, type ShortcutState } from "../shortcuts";
 import type { useShortcutRegistrations } from "./useShortcutRegistrations";
@@ -28,6 +28,8 @@ export function useShortcutSettings({
   const [shortcutMessage, setShortcutMessage] = useState("");
   const [shortcutDraft, setShortcutDraft] = useState(settings.shortcut);
   const pushHeldRef = useRef(false);
+  // An import changes the saved shortcut, so the draft follows it.
+  useEffect(() => setShortcutDraft(settings.shortcut), [settings.shortcut]);
   shortcutActionRef.current = (state) => {
     if (settings.recordingMode === "pushToTalk") {
       if (state === "Pressed") {

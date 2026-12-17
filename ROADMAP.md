@@ -30,15 +30,6 @@ No open entry.
 
 ## Priority 3
 
-### Export and import the settings
-
-- **Rank:** Feature model. Total 22/40 (dictation 5, privacy 7, harmony 6, safety 4). Effort S. Estimate.
-- **Area:** feature, settings, export.
-- **Code:** `src/App.tsx`, `src/shortcuts.ts`.
-- **Problem:** A new machine or a new install loses each preference, each dictionary rule and each voice command. The user enters them again.
-- **Goal:** Write the settings object to a JSON file, and read it back with a schema check. Register the imported shortcuts through the existing atomic registration, and fall back to the old shortcut when the new accelerator fails.
-- **Acceptance test:** An import of a file with an unknown field keeps the default value of that field. An import with an unavailable accelerator keeps the active shortcut and shows a message.
-
 ## Priority 4
 
 ### Send the dictation to a selected target application

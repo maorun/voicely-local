@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -54,6 +55,8 @@ export function useVoiceCommands({
   const [commandEditIndex, setCommandEditIndex] = useState<number | null>(null);
   const [commandEditDraft, setCommandEditDraft] = useState({ phrase: "", appPath: "" });
   const commandPushHeldRef = useRef(false);
+  // An import changes the saved shortcut, so the draft follows it.
+  useEffect(() => setCommandShortcutDraft(settings.commandShortcut), [settings.commandShortcut]);
   const stopCommand = useCallback(async () => {
     const recorder = stopRef.current;
     if (recordingKindRef.current !== "command") return;

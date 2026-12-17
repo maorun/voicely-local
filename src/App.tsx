@@ -12,6 +12,7 @@ import { useMicrophone } from "./hooks/useMicrophone";
 import { useModelManager } from "./hooks/useModelManager";
 import { useSettings } from "./hooks/useSettings";
 import { useShortcutRegistrations } from "./hooks/useShortcutRegistrations";
+import { useSettingsTransfer } from "./hooks/useSettingsTransfer";
 import { useShortcutSettings } from "./hooks/useShortcutSettings";
 import { useToast } from "./hooks/useToast";
 import { useTrayIntegration } from "./hooks/useTrayIntegration";
@@ -113,6 +114,15 @@ export default function App() {
     stop: dictation.stop,
     stopCommand: commands.stopCommand,
   });
+  const settingsTransfer = useSettingsTransfer({
+    settings,
+    setSettings,
+    registrations,
+    shortcutActionRef,
+    commandShortcutActionRef,
+    setStatus,
+    busyRecording: recording || recordingCommand,
+  });
   const shortcutSettings = useShortcutSettings({
     settings,
     update,
@@ -189,6 +199,7 @@ export default function App() {
         autostart={autostart}
         recording={recording}
         shortcutSettings={shortcutSettings}
+        settingsTransfer={settingsTransfer}
         memory={memory}
         vocabulary={vocabulary}
         retention={history}

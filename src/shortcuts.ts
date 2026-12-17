@@ -87,6 +87,29 @@ export function canonicalShortcut(shortcut: string): string {
     .join("+");
 }
 
+const MODIFIER_TOKENS = [
+  "commandorcontrol",
+  "cmdorctrl",
+  "command",
+  "cmd",
+  "super",
+  "meta",
+  "control",
+  "ctrl",
+  "option",
+  "alt",
+  "shift",
+];
+
+/** True when the accelerator holds exactly one key and only modifiers besides it. */
+export function isWellFormedShortcut(shortcut: string): boolean {
+  const tokens = shortcut
+    .split("+")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  return tokens.filter((token) => !MODIFIER_TOKENS.includes(token)).length === 1;
+}
+
 export type ShortcutTarget = "dictation" | "command";
 
 /** Decides which active shortcut a native `global-shortcut` event belongs to. */
@@ -169,5 +192,30 @@ export async function replaceGlobalShortcut(
       await api.register(previous, handler);
     }
     throw error;
+  }
+}
+
+export type ImportedShortcut = { shortcut: string; error: string | null };
+
+/**
+ * Applies an imported shortcut through the atomic registration. An inactive registration only stores
+ * the value. When the new accelerator fails, the registration restores the old shortcut, and the
+ * result names it, so the settings never hold a shortcut that is not active.
+ */
+export async function applyImportedShortcut(
+  registration: ShortcutRegistration,
+  imported: string,
+  fallback: string,
+  handler: ShortcutHandler,
+): Promise<ImportedShortcut> {
+  const active = registration.active;
+  if (active === null) return { shortcut: imported, error: null };
+  if (canonicalShortcut(active) === canonicalShortcut(imported))
+    return { shortcut: active, error: null };
+  try {
+    await registration.set(imported, handler);
+    return { shortcut: imported, error: null };
+  } catch (error) {
+    return { shortcut: registration.active ?? fallback, error: String(error) };
   }
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   acceleratorFromKeyboardEvent,
+  applyImportedShortcut,
   canonicalShortcut,
+  isWellFormedShortcut,
   replaceGlobalShortcut,
   routeShortcutEvent,
   ShortcutRegistration,
@@ -170,5 +172,67 @@ describe("routeShortcutEvent", () => {
   it("ignores an event without an active matching shortcut", () => {
     expect(routeShortcutEvent("Alt+Space", null, null)).toBeNull();
     expect(routeShortcutEvent("Alt+X", "Alt+Space", "Control+Shift+K")).toBeNull();
+  });
+});
+
+describe("applyImportedShortcut", () => {
+  const handler = vi.fn();
+
+  it("stores the imported value without a registration when no shortcut is active", async () => {
+    const { api } = createApi();
+    const registration = new ShortcutRegistration(api);
+    const result = await applyImportedShortcut(registration, "Control+Alt+K", "Old", handler);
+    expect(result).toEqual({ shortcut: "Control+Alt+K", error: null });
+    expect(api.register).not.toHaveBeenCalled();
+  });
+
+  it("registers the imported shortcut and replaces the active one", async () => {
+    const { active, api } = createApi();
+    const registration = new ShortcutRegistration(api);
+    await registration.set("Control+Alt+A", handler);
+    const result = await applyImportedShortcut(
+      registration,
+      "Control+Alt+K",
+      "Control+Alt+A",
+      handler,
+    );
+    expect(result).toEqual({ shortcut: "Control+Alt+K", error: null });
+    expect([...active.keys()]).toEqual(["Control+Alt+K"]);
+  });
+
+  it("keeps the active shortcut and reports an error when the accelerator is unavailable", async () => {
+    const { active, api } = createApi([], ["Control+Alt+K"]);
+    const registration = new ShortcutRegistration(api);
+    await registration.set("Control+Alt+A", handler);
+    const result = await applyImportedShortcut(
+      registration,
+      "Control+Alt+K",
+      "Control+Alt+A",
+      handler,
+    );
+    expect(result.shortcut).toBe("Control+Alt+A");
+    expect(result.error).not.toBeNull();
+    expect(registration.active).toBe("Control+Alt+A");
+    expect([...active.keys()]).toEqual(["Control+Alt+A"]);
+  });
+
+  it("treats an equivalent spelling of the active shortcut as unchanged", async () => {
+    const { api } = createApi();
+    const registration = new ShortcutRegistration(api);
+    await registration.set("Control+Alt+A", handler);
+    const before = vi.mocked(api.register).mock.calls.length;
+    const result = await applyImportedShortcut(registration, "alt+ctrl+a", "x", handler);
+    expect(result).toEqual({ shortcut: "Control+Alt+A", error: null });
+    expect(vi.mocked(api.register).mock.calls.length).toBe(before);
+  });
+});
+
+describe("isWellFormedShortcut", () => {
+  it("requires exactly one key besides the modifiers", () => {
+    expect(isWellFormedShortcut("CommandOrControl+Shift+Space")).toBe(true);
+    expect(isWellFormedShortcut("F5")).toBe(true);
+    expect(isWellFormedShortcut("Control+Alt")).toBe(false);
+    expect(isWellFormedShortcut("A+B")).toBe(false);
+    expect(isWellFormedShortcut("")).toBe(false);
   });
 });

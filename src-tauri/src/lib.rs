@@ -448,6 +448,45 @@ async fn export_history_file(app: AppHandle, content: String, format: String) ->
         Ok(true)
     }).await.map_err(|e| e.to_string())?
 }
+// The settings export reuses the atomic write. Rust opens the dialog, so the WebView never chooses the path.
+#[tauri::command]
+async fn export_settings_file(app: AppHandle, content: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let extension = history_export_extension("json", content.len())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file()
+            .set_file_name("voicely-einstellungen.json")
+            .add_filter("JSON", &[extension])
+            .blocking_save_file();
+        let Some(path) = picked else { return Ok(false) };
+        let target = history_export_target(path.into_path().map_err(|e| e.to_string())?, extension);
+        write_export_atomically(&target, &content)?;
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
+// Read a picked settings file. The size cap applies before the read, so a large file never fills the memory.
+fn read_settings_import(path: &std::path::Path) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() { return Err("Die Auswahl ist keine Datei.".into()); }
+    if meta.len() > 1024 * 1024 { return Err("Die Datei ist zu groß.".into()); }
+    // The read stops at the cap even when the file grows after the size check.
+    use std::io::Read;
+    let mut text = String::new();
+    fs::File::open(path).map_err(|e| e.to_string())?.take(1024 * 1024 + 1).read_to_string(&mut text)
+        .map_err(|_| "Die Datei ist kein lesbarer Text.".to_string())?;
+    if text.len() > 1024 * 1024 { return Err("Die Datei ist zu groß.".into()); }
+    Ok(text)
+}
+// Returns None when the user cancels the dialog. The frontend validates the content with a schema check.
+#[tauri::command]
+async fn import_settings_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file().add_filter("JSON", &["json"]).blocking_pick_file();
+        let Some(path) = picked else { return Ok(None) };
+        read_settings_import(&path.into_path().map_err(|e| e.to_string())?).map(Some)
+    }).await.map_err(|e| e.to_string())?
+}
 #[tauri::command]
 fn clear_diagnostic_log(app: AppHandle) { if let Ok(cache) = app.path().app_cache_dir() { let _ = fs::remove_file(cache.join("diagnostics.log")); } }
 
@@ -1042,7 +1081,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -1338,6 +1377,20 @@ mod tests {
         unless_download_running(&RUNNING_DOWNLOADS, id, || discard_partial_file(&target)).expect("discard after the download ended");
         assert!(!part_path(&target).exists());
         fs::remove_dir_all(&directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn settings_import_reads_a_small_file_and_refuses_a_large_file_and_a_directory() {
+        let dir = std::env::temp_dir().join(format!("voicely-import-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let small = dir.join("small.json");
+        fs::write(&small, "{}").unwrap();
+        assert_eq!(read_settings_import(&small), Ok("{}".to_string()));
+        let large = dir.join("large.json");
+        fs::write(&large, vec![b'a'; 1024 * 1024 + 1]).unwrap();
+        assert!(read_settings_import(&large).is_err());
+        assert!(read_settings_import(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
