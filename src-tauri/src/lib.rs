@@ -1018,7 +1018,8 @@ fn activate_paste_target(target: &str) -> Result<(), String> {
     wait_for_focus(target, Duration::from_secs(15), Duration::from_millis(150), frontmost_application_identity)?;
     // The app owns the focus, but its text field needs a moment before it accepts Command-V.
     std::thread::sleep(Duration::from_millis(250));
-    Ok(())
+    // Check once more: another app can take the focus during the settle time, and Command-V must never reach it.
+    wait_for_focus(target, Duration::ZERO, Duration::ZERO, frontmost_application_identity)
 }
 #[tauri::command(async)]
 fn paste_into_active_app(app: AppHandle, restore_window: Option<bool>, target_app_path: Option<String>, allowed_apps: Option<Vec<String>>) -> Result<(), String> {
@@ -1196,10 +1197,14 @@ mod tests {
 
     #[test]
     fn lsappinfo_output_yields_the_bundle_path_and_name() {
-        let path = "[ NULL ]  ASN:0x0-0x5d05d: (in front) \n    bundleID=[ NULL ] \n    bundle path=\"/Applications/Notes.app\"\n";
-        assert_eq!(lsappinfo_value(path, "bundle path="), "/Applications/Notes.app");
-        assert_eq!(lsappinfo_value("\"Google Chrome\" ASN:0x0-0x5d05d: (in front)", ""), "Google Chrome");
-        assert_eq!(lsappinfo_value("bundle path=[ NULL ]", "bundle path="), "");
+        // Captured on macOS 27.2.1 with `lsappinfo info -only bundlepath|name <front ASN>`.
+        let path = "[ NULL ]  ASN:0x0-0x6a06a: (in front) \n    bundleID=[ NULL ] \n    bundle path=\"/Users/me/Applications/Herdr.app\"\n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none \n\n";
+        let name = "\"Herdr\" ASN:0x0-0x6a06a: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n\n";
+        assert_eq!(lsappinfo_value(path, "bundle path="), "/Users/me/Applications/Herdr.app");
+        assert_eq!(lsappinfo_value(name, ""), "Herdr");
+        // The name request reports `bundle path=[ NULL ]`, which must not parse as a path.
+        assert_eq!(lsappinfo_value(name, "bundle path="), "");
+        assert_eq!(lsappinfo_value("", ""), "");
     }
 
     #[test]
@@ -1222,6 +1227,11 @@ mod tests {
         let never = || ("/Applications/Mail.app".to_string(), "Mail".to_string());
         let error = wait_for_focus(target, Duration::from_millis(20), Duration::from_millis(1), never).unwrap_err();
         assert!(error.contains("Fokus nicht erhalten"));
+        // A zero timeout still checks once: it passes for the target and fails for another app.
+        let here = || (target.to_string(), "Notes".to_string());
+        assert!(wait_for_focus(target, Duration::ZERO, Duration::ZERO, here).is_ok());
+        let elsewhere = || ("/Applications/Mail.app".to_string(), "Mail".to_string());
+        assert!(wait_for_focus(target, Duration::ZERO, Duration::ZERO, elsewhere).is_err());
     }
 
     #[cfg(unix)]
