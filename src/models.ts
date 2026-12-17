@@ -24,3 +24,18 @@ export function downloadPercent(progress: DownloadProgress | undefined) {
     ? Math.min(100, Math.round((progress.downloadedBytes / progress.totalBytes) * 100))
     : undefined;
 }
+
+/** A partial download that a restart or a quit left on disk. */
+export type InterruptedDownload = { model: TextModel; percent: number | undefined };
+
+/** Lists the models with a `.part` file that are not installed, for the resume view. */
+export function interruptedDownloads(models: TextModel[]): InterruptedDownload[] {
+  return models
+    .filter((model) => !model.installed && model.partialBytes > 0)
+    .map((model) => ({
+      model,
+      percent: model.sizeMb
+        ? Math.min(99, Math.round((model.partialBytes / (model.sizeMb * 1_000_000)) * 100))
+        : undefined,
+    }));
+}

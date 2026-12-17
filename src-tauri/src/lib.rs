@@ -236,6 +236,30 @@ fn model_list(app: &AppHandle) -> Result<Vec<TextModel>, String> {
 fn part_path(target: &std::path::Path) -> PathBuf {
     let mut name = target.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_default(); name.push_str(".part"); target.with_file_name(name)
 }
+/// Returns the HTTP `Range` header value that continues a download after `existing` bytes.
+fn resume_range_header(existing: u64) -> Option<String> { if existing > 0 { Some(format!("bytes={existing}-")) } else { None } }
+/// Ids of the downloads that run right now. The cancel flags in `DownloadState` are a separate set and can outlive a download.
+static RUNNING_DOWNLOADS: std::sync::LazyLock<Mutex<HashSet<String>>> = std::sync::LazyLock::new(|| Mutex::new(HashSet::new()));
+/// Marks a download as running and clears the mark on every exit path.
+struct RunningDownload(String);
+impl RunningDownload {
+    fn start(model_id: &str) -> Self {
+        let mut running = RUNNING_DOWNLOADS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        running.insert(model_id.to_string()); Self(model_id.to_string())
+    }
+}
+impl Drop for RunningDownload { fn drop(&mut self) { RUNNING_DOWNLOADS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.0); } }
+/// Runs `action` while holding the `running` lock, so no download of `model_id` can start during the action.
+/// Refuses the action while a download of `model_id` runs.
+fn unless_download_running<T>(running: &Mutex<HashSet<String>>, model_id: &str, action: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let guard = running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.contains(model_id) { return Err("Ein laufender Download kann nicht verworfen oder gelöscht werden. Brich ihn zuerst ab.".into()); }
+    let result = action(); drop(guard); result
+}
+/// Removes the partial download of `target`; a missing file counts as success.
+fn discard_partial_file(target: &std::path::Path) -> Result<(), String> {
+    match fs::remove_file(part_path(target)) { Ok(()) => Ok(()), Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(error) => Err(format!("Der unfertige Download konnte nicht verworfen werden: {error}")) }
+}
 fn is_bundled(model: &ModelSpec) -> bool { model.url.is_empty() }
 fn whisper_models_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let directory = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("whisper-models");
@@ -303,12 +327,13 @@ fn finalize_downloaded_model(temporary: &std::path::Path, target: &std::path::Pa
 fn download_model_file(app: &AppHandle, downloads: &DownloadState, model: &ModelSpec, directory: &std::path::Path, wifi_only: bool) -> Result<(), String> {
     if is_bundled(model) { return Ok(()); }
     let target = directory.join(model.file); let temporary = part_path(&target); let model_id = model.id.to_string();
+    let _running = RunningDownload::start(&model_id);
     downloads.0.lock().map_err(|_| "Downloadstatus konnte nicht gesperrt werden.")?.remove(&model_id);
     if fs::metadata(&target).map(|meta| meta.len() >= model.min_bytes).unwrap_or(false) { return Ok(()); }
     let existing = fs::metadata(&temporary).map(|meta| meta.len()).unwrap_or(0);
     if wifi_only && !on_wifi() { return Err("Große Modelldownloads sind auf WLAN beschränkt. Verbinde dich mit einem WLAN oder deaktiviere die Einstellung.".into()); }
     let client = reqwest::blocking::Client::new(); let mut request = client.get(model.url);
-    if existing > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={existing}-")); }
+    if let Some(range) = resume_range_header(existing) { request = request.header(reqwest::header::RANGE, range); }
     let response = request.send().map_err(|e| format!("Modelldownload konnte nicht gestartet werden: {e}"))?;
     // `min_bytes` is only a lower bound, so a partial file above it may still be incomplete.
     // The server answers 416 only once the partial file already contains the whole model.
@@ -765,7 +790,7 @@ fn delete_whisper_model(app: AppHandle, downloads: State<DownloadState>, model_i
     if active_whisper_id(&app) == model.id { return Err("Das aktive Transkriptionsmodell kann nicht gelöscht werden. Wähle zuerst ein anderes Profil.".into()); }
     if downloads.0.lock().map_err(|_| "Downloadstatus konnte nicht gesperrt werden.")?.contains(model.id) { return Err("Ein laufender Download kann nicht gelöscht werden. Brich ihn zuerst ab.".into()); }
     let directory = whisper_models_dir(&app)?; let target = directory.join(model.file);
-    let _ = fs::remove_file(&target); let _ = fs::remove_file(part_path(&target)); let _ = fs::remove_file(verification_marker_path(&target)); whisper_model_list(&app)
+    unless_download_running(&RUNNING_DOWNLOADS, model.id, || { let _ = fs::remove_file(&target); let _ = fs::remove_file(part_path(&target)); let _ = fs::remove_file(verification_marker_path(&target)); Ok(()) })?; whisper_model_list(&app)
 }
 #[tauri::command]
 fn cancel_text_model_download(downloads: State<DownloadState>, model_id: String) -> Result<(), String> { downloads.0.lock().map_err(|_| "Downloadstatus konnte nicht gesperrt werden.")?.insert(model_id); Ok(()) }
@@ -774,7 +799,21 @@ fn delete_text_model(app: AppHandle, downloads: State<DownloadState>, model_id: 
     let model = spec(&model_id)?; let directory = text_models_dir(&app)?;
     if active_model_id(&app).as_deref() == Some(model.id) { return Err("Das aktive Modell kann nicht gelöscht werden. Aktiviere zuerst ein anderes Modell.".into()); }
     if downloads.0.lock().map_err(|_| "Downloadstatus konnte nicht gesperrt werden.")?.contains(model.id) { return Err("Ein laufender Download kann nicht gelöscht werden. Brich ihn zuerst ab.".into()); }
-    let target = directory.join(model.file); let _ = fs::remove_file(&target); let _ = fs::remove_file(part_path(&target)); let _ = fs::remove_file(verification_marker_path(&target)); model_list(&app)
+    let target = directory.join(model.file);
+    unless_download_running(&RUNNING_DOWNLOADS, model.id, || { let _ = fs::remove_file(&target); let _ = fs::remove_file(part_path(&target)); let _ = fs::remove_file(verification_marker_path(&target)); Ok(()) })?; model_list(&app)
+}
+#[tauri::command]
+fn discard_text_model_partial(app: AppHandle, model_id: String) -> Result<Vec<TextModel>, String> {
+    let model = spec(&model_id)?;
+    let target = text_models_dir(&app)?.join(model.file);
+    unless_download_running(&RUNNING_DOWNLOADS, model.id, || discard_partial_file(&target))?; model_list(&app)
+}
+#[tauri::command]
+fn discard_whisper_model_partial(app: AppHandle, model_id: String) -> Result<Vec<TextModel>, String> {
+    let model = whisper_spec(&model_id)?;
+    if is_bundled(model) { return whisper_model_list(&app); }
+    let target = whisper_models_dir(&app)?.join(model.file);
+    unless_download_running(&RUNNING_DOWNLOADS, model.id, || discard_partial_file(&target))?; whisper_model_list(&app)
 }
 fn select_text_model_internal(app: AppHandle, model_id: String) -> Result<Vec<TextModel>, String> {
     let emit_status = |phase: &'static str, message: &str| { let _ = app.emit("model-activation-status", ActivationStatus { model_id: model_id.clone(), phase, message: message.into() }); };
@@ -1003,7 +1042,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -1263,6 +1302,42 @@ mod tests {
         assert!(write_export_atomically(&link, "drei").is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "zwei");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resume_continues_at_the_partial_size_and_discard_removes_the_part_file() {
+        assert_eq!(resume_range_header(0), None);
+        assert_eq!(resume_range_header(400), Some("bytes=400-".to_string()));
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("test clock").as_nanos();
+        let directory = std::env::temp_dir().join(format!("voicely-discard-{unique}"));
+        fs::create_dir_all(&directory).expect("create test directory");
+        let target = directory.join("model.bin");
+        fs::write(part_path(&target), vec![0u8; 400]).expect("write partial model");
+        let running = Mutex::new(HashSet::from(["model".to_string()]));
+        assert!(unless_download_running(&running, "model", || discard_partial_file(&target)).is_err());
+        assert!(part_path(&target).exists());
+        running.lock().unwrap().clear();
+        unless_download_running(&running, "model", || discard_partial_file(&target)).expect("discard partial file");
+        assert!(!part_path(&target).exists());
+        discard_partial_file(&target).expect("discarding twice succeeds");
+        fs::remove_dir_all(&directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn global_running_mark_blocks_discard_and_delete_until_the_download_ends() {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("test clock").as_nanos();
+        let directory = std::env::temp_dir().join(format!("voicely-running-{unique}"));
+        fs::create_dir_all(&directory).expect("create test directory");
+        let target = directory.join("model.bin");
+        fs::write(part_path(&target), b"partial").expect("write partial model");
+        let id = "running-mark-test";
+        let running = RunningDownload::start(id);
+        assert!(unless_download_running(&RUNNING_DOWNLOADS, id, || discard_partial_file(&target)).is_err());
+        assert!(part_path(&target).exists());
+        drop(running);
+        unless_download_running(&RUNNING_DOWNLOADS, id, || discard_partial_file(&target)).expect("discard after the download ended");
+        assert!(!part_path(&target).exists());
+        fs::remove_dir_all(&directory).expect("remove test directory");
     }
 
     #[test]

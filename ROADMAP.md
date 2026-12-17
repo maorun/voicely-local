@@ -30,15 +30,6 @@ No open entry.
 
 ## Priority 3
 
-### Resume an interrupted model download after a restart
-
-- **Rank:** Feature model. Total 23/40 (dictation 6, privacy 6, harmony 6, safety 5). Effort M. Estimate.
-- **Area:** feature, models, download.
-- **Code:** `src-tauri/src/lib.rs` (`download_model_file`, `model_list`, `part_path`), `src/App.tsx`.
-- **Problem:** A `.part` file stays on disk after a crash or a quit. The model list shows the partial bytes, but no view offers a resume action.
-- **Goal:** Show each partial download on startup with its size, and offer a resume action and a discard action. Reuse the existing range request and the SHA-256 validation.
-- **Acceptance test:** A download that stops at 40 percent continues from 40 percent after a restart. The discard action removes the `.part` file.
-
 ### Export and import the settings
 
 - **Rank:** Feature model. Total 22/40 (dictation 5, privacy 7, harmony 6, safety 4). Effort S. Estimate.
