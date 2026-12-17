@@ -32,15 +32,6 @@ No open entry.
 
 ## Priority 4
 
-### Send the dictation to a selected target application
-
-- **Rank:** Feature model. Total 17/40 (dictation 5, privacy 5, harmony 4, safety 3). Effort M. Estimate.
-- **Area:** feature, paste, macos.
-- **Code:** `src-tauri/src/lib.rs` (`paste_into_active_app`, `execute_voice_command`), `src/VoiceCommandsSettings.tsx`.
-- **Problem:** The auto-paste writes into the frontmost app only. A dictation that starts from the main window has no safe target.
-- **Goal:** Add an optional target app from the existing `.app` allowlist. Activate the target app, wait for the focus, and paste. Keep the frontmost app as the default.
-- **Acceptance test:** A dictation with a selected target app activates that app and pastes there. A missing target app shows an error and keeps the text in the editor.
-
 ## Priority 5
 
 ### Check for a new release on request

@@ -116,6 +116,8 @@ export default function SettingsView({
         capturingCommandShortcut={capturingCommandShortcut}
         commandMode={settings.commandMode}
         customAppCommands={settings.customAppCommands}
+        pasteTargetAppPath={settings.pasteTargetAppPath}
+        onChangePasteTarget={(path) => update("pasteTargetAppPath", path)}
         commandEditDraft={commandEditDraft}
         commandEditIndex={commandEditIndex}
         onCaptureCommandShortcut={captureCommandShortcut}

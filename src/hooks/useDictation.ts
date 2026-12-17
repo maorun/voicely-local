@@ -27,6 +27,7 @@ import {
 } from "../dictationPhase";
 import { disposeWhenUnmounted } from "../events";
 import type { DictationEntry } from "../history";
+import { pasteTargetLabel, resolvePasteTarget } from "../pasteTarget";
 import type { Settings } from "../settings";
 import { rewriteActionArgs, type UserAction } from "../userActions";
 import { polishTranscript } from "../text";
@@ -244,7 +245,9 @@ export function useDictation({
       void invoke("hide_dictation_overlay");
       if (settings.autoPasteEnabled && systemStatus?.accessibilityGranted) {
         try {
-          setStatus("Fertig — wird automatisch in die aktive App eingefügt …");
+          setStatus(
+            `Fertig — wird automatisch in ${pasteTargetLabel(settings.pasteTargetAppPath) ?? "die aktive App"} eingefügt …`,
+          );
           const target = await pasteIntoActiveApp(polished, false);
           setStatus(
             target
@@ -462,9 +465,15 @@ export function useDictation({
     setStatus("Text in die Zwischenablage kopiert — jetzt in jeder App einfügen.");
   }
   async function pasteIntoActiveApp(value: string, restoreWindow = true) {
-    const target = await invoke<string | null>("frontmost_application_name").catch(() => null);
+    const { targetAppPath, allowedApps } = resolvePasteTarget(
+      settings.pasteTargetAppPath,
+      settings.customAppCommands,
+    );
+    const target = targetAppPath
+      ? pasteTargetLabel(targetAppPath)
+      : await invoke<string | null>("frontmost_application_name").catch(() => null);
     await pasteWithClipboardRestore(value, () =>
-      invoke("paste_into_active_app", { restoreWindow }),
+      invoke("paste_into_active_app", { restoreWindow, targetAppPath, allowedApps }),
     );
     return target;
   }
