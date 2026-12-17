@@ -20,6 +20,8 @@ export type Settings = {
   commandShortcut: string;
   commandMode: RecordingMode;
   customAppCommands: CustomAppCommand[];
+  /** Optional `.app` path from `customAppCommands` that receives the paste. Empty means the frontmost app. */
+  pasteTargetAppPath: string;
   silenceSeconds: SilenceSeconds;
   microphoneId: string;
   audioProcessing: AudioProcessing;
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   commandShortcut: "CommandOrControl+Alt+Shift+Space",
   commandMode: "pushToTalk",
   customAppCommands: [],
+  pasteTargetAppPath: "",
   silenceSeconds: 12,
   microphoneId: "default",
   audioProcessing: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
@@ -86,6 +89,7 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
     loaded.autoPasteEnabled = true;
     storage.setItem(AUTOPASTE_MIGRATION_KEY, "applied");
   }
+  if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);
   loaded.userActions = sanitizeUserActions(loaded.userActions);

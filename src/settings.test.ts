@@ -32,6 +32,12 @@ describe("loadSettings", () => {
     expect(loadSettings(storage).recordingSoundEnabled).toBe(false);
   });
 
+  it("defaults to the frontmost app and drops a non-string paste target", () => {
+    expect(loadSettings(fakeStorage()).pasteTargetAppPath).toBe("");
+    const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ pasteTargetAppPath: 5 }) });
+    expect(loadSettings(storage).pasteTargetAppPath).toBe("");
+  });
+
   it("keeps the pre-roll of an existing user by switching the new sound off", () => {
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ preRollEnabled: true }) });
     const settings = loadSettings(storage);

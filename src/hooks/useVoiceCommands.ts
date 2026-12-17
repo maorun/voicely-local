@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from "react";
 import { recordWav } from "../audio";
+import { pruneStalePasteTarget } from "../pasteTarget";
 import type { Settings } from "../settings";
 import { acceleratorFromKeyboardEvent, type ShortcutState } from "../shortcuts";
 import { commandRequest } from "../vocabulary";
@@ -227,6 +228,7 @@ export function useVoiceCommands({
       const updated = [...settings.customAppCommands];
       updated[commandEditIndex] = { phrase, appPath };
       update("customAppCommands", updated);
+      update("pasteTargetAppPath", pruneStalePasteTarget(settings.pasteTargetAppPath, updated));
       setStatus(`App-Befehl aktualisiert: ${phrase}`);
     } else {
       update("customAppCommands", [...settings.customAppCommands, { phrase, appPath }]);
@@ -237,10 +239,9 @@ export function useVoiceCommands({
   }
 
   function deleteCustomCommand(index: number) {
-    update(
-      "customAppCommands",
-      settings.customAppCommands.filter((_, i) => i !== index),
-    );
+    const remaining = settings.customAppCommands.filter((_, i) => i !== index);
+    update("customAppCommands", remaining);
+    update("pasteTargetAppPath", pruneStalePasteTarget(settings.pasteTargetAppPath, remaining));
     setStatus("App-Befehl gelöscht.");
   }
   return {

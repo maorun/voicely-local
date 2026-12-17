@@ -1,3 +1,4 @@
+import { pasteTargetOptions } from "./pasteTarget";
 type CustomAppCommand = { phrase: string; appPath: string };
 type RecordingMode = "toggle" | "pushToTalk";
 
@@ -7,6 +8,8 @@ interface VoiceCommandsSettingsProps {
   capturingCommandShortcut: boolean;
   commandMode: RecordingMode;
   customAppCommands: CustomAppCommand[];
+  pasteTargetAppPath: string;
+  onChangePasteTarget: (path: string) => void;
   commandEditDraft: CustomAppCommand;
   commandEditIndex: number | null;
   onCaptureCommandShortcut: (event: React.KeyboardEvent<HTMLInputElement>) => void;
@@ -69,6 +72,26 @@ export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps)
         >
           <option value="toggle">Toggle — einmal drücken zum Starten/Stoppen</option>
           <option value="pushToTalk">Push-to-talk — gedrückt halten zum Aufnehmen</option>
+        </select>
+      </label>
+      <label className="shortcut-setting">
+        Ziel-App für Auto-Paste
+        <select
+          value={props.pasteTargetAppPath}
+          onChange={(event) => props.onChangePasteTarget(event.target.value)}
+        >
+          <option value="">Aktive App (Standard)</option>
+          {pasteTargetOptions(props.customAppCommands).map((option) => (
+            <option key={option.path} value={option.path}>
+              {option.label}
+            </option>
+          ))}
+          {props.pasteTargetAppPath &&
+            !props.customAppCommands.some((c) => c.appPath === props.pasteTargetAppPath) && (
+              <option value={props.pasteTargetAppPath}>
+                {props.pasteTargetAppPath} (nicht mehr in den App-Befehlen)
+              </option>
+            )}
         </select>
       </label>
       <fieldset>

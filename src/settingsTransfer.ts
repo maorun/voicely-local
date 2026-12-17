@@ -42,6 +42,7 @@ export const TRANSFER_KEYS = [
   "commandShortcut",
   "commandMode",
   "customAppCommands",
+  "pasteTargetAppPath",
   "silenceSeconds",
   "audioProcessing",
   "translationLanguage",
@@ -119,6 +120,13 @@ function commandsValue(value: unknown): CustomAppCommand[] {
   return result;
 }
 
+/** Keeps the paste target only when an imported app command lists it. Otherwise the frontmost app stays the target. */
+function pasteTargetValue(value: unknown, commands: CustomAppCommand[]): string {
+  if (typeof value !== "string") return DEFAULT_SETTINGS.pasteTargetAppPath;
+  const path = value.trim();
+  return commands.some((command) => command.appPath === path) ? path : "";
+}
+
 /**
  * Checks an exported settings file. An unknown field is ignored, and an absent or invalid field
  * keeps its default value. A file that is not a Voicely settings export is refused as a whole.
@@ -142,6 +150,7 @@ export function parseSettingsImport(text: string): SettingsImportResult {
     return { ok: false, error: "Die Version der Datei wird nicht unterstützt." };
   const raw = document.settings;
   const defaults = DEFAULT_SETTINGS;
+  const customAppCommands = commandsValue(raw.customAppCommands);
   const settings: TransferableSettings = {
     language: oneOf(raw.language, PROFILE_LANGUAGES) ?? defaults.language,
     tone: oneOf(raw.tone, PROFILE_TONES) ?? defaults.tone,
@@ -156,7 +165,8 @@ export function parseSettingsImport(text: string): SettingsImportResult {
     commandShortcut: shortcutValue(raw.commandShortcut, defaults.commandShortcut),
     commandMode:
       oneOf<RecordingMode>(raw.commandMode, ["toggle", "pushToTalk"]) ?? defaults.commandMode,
-    customAppCommands: commandsValue(raw.customAppCommands),
+    customAppCommands,
+    pasteTargetAppPath: pasteTargetValue(raw.pasteTargetAppPath, customAppCommands),
     silenceSeconds:
       oneOf<SilenceSeconds>(raw.silenceSeconds, [0, 10, 12, 15, 20]) ?? defaults.silenceSeconds,
     audioProcessing: audioValue(raw.audioProcessing),

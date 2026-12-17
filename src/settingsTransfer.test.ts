@@ -25,11 +25,31 @@ describe("buildSettingsExport", () => {
       dictionary: "Voicely => Voicely",
       shortcut: "Control+Alt+K",
       customAppCommands: [{ phrase: "Notizen", appPath: "/Applications/Notes.app" }],
+      pasteTargetAppPath: "/Applications/Notes.app",
       whisperVocabulary: ["Tauri"],
     };
     const result = imported(buildSettingsExport(custom));
     for (const key of TRANSFER_KEYS) expect(result.settings[key]).toEqual(custom[key]);
     expect(result.ignored).toEqual([]);
+  });
+
+  it("keeps the paste target only when an imported app command lists it", () => {
+    const commands = [{ phrase: "Notizen", appPath: "/Applications/Notes.app" }];
+    const listed = imported(
+      wrap({ customAppCommands: commands, pasteTargetAppPath: "/Applications/Notes.app" }),
+    );
+    expect(listed.settings.pasteTargetAppPath).toBe("/Applications/Notes.app");
+    const unlisted = imported(
+      wrap({ customAppCommands: commands, pasteTargetAppPath: "/Applications/Other.app" }),
+    );
+    expect(unlisted.settings.pasteTargetAppPath).toBe("");
+    expect(
+      imported(wrap({ pasteTargetAppPath: "/Applications/Notes.app" })).settings.pasteTargetAppPath,
+    ).toBe("");
+    expect(
+      imported(wrap({ customAppCommands: commands, pasteTargetAppPath: 7 })).settings
+        .pasteTargetAppPath,
+    ).toBe("");
   });
 
   it("keeps the device-bound and destructive settings out of the file", () => {
