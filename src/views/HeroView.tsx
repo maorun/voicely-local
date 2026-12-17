@@ -1,6 +1,4 @@
-import type { DictationEntry } from "../history";
-
-const wordCount = (value: string) => value.trim().split(/\s+/).filter(Boolean).length;
+import { hasRecordingDuration, wordCount, type DictationEntry } from "../history";
 
 /** Shows the header, the headline and the local dictation statistics. */
 export default function HeroView({
@@ -15,9 +13,7 @@ export default function HeroView({
   const todayWords = history
     .filter((entry) => new Date(entry.createdAt).toDateString() === today)
     .reduce((sum, entry) => sum + wordCount(entry.text), 0);
-  const timedEntries = history.filter(
-    (entry) => entry.durationSeconds && entry.durationSeconds > 0,
-  );
+  const timedEntries = history.filter(hasRecordingDuration);
   const wordsPerMinute = timedEntries.length
     ? Math.round(
         (timedEntries.reduce((sum, entry) => sum + wordCount(entry.text), 0) /
