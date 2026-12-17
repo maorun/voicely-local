@@ -17,7 +17,7 @@ A privacy-first, local desktop voice-writing assistant for macOS. Speak naturall
 - **Own rewrite actions:** a local list of personal writing actions, each with a name and an instruction (for example "write a short bug report"). Each action adds a button next to the built-in rewrite actions and runs through the same local text model with streamed output. Delete an action in the settings and its button disappears at once. The list stays on the device.
 - **Cancel with Escape:** Escape discards a recording, stops a running transcription and stops a rewrite. The editor text stays unchanged and no history entry is written. Escape works while the Voicely window or the dictation overlay has the focus; the overlay button works at any time.
 - **Local history and stats:** text-only history, word counts, dictation WPM, and a per-day view with word count, dictation count and median WPM. Audio is never stored. Settings limit the history by entry count (default 100) and by age in days (default off); Voicely deletes each entry over a limit on load and on write. The history view exports the shown entries as Markdown or JSON to a file that you select. The export holds text and metadata only, never audio.
-- **Safe model management:** optional text models are explicitly downloaded, resumable, cancellable, and SHA-256 validated.
+- **Safe model management:** optional text models are explicitly downloaded, resumable, cancellable, and SHA-256 validated. Interrupted downloads stay listed in the settings with their size and offer a resume and a discard action.
 
 ## Privacy
 

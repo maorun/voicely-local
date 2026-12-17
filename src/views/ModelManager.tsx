@@ -1,4 +1,4 @@
-import { downloadPercent, formatBytes } from "../models";
+import { downloadPercent, formatBytes, interruptedDownloads } from "../models";
 import type { ModelManagerState } from "../hooks/useModelManager";
 import { whisperActionPresentation } from "../whisperModels";
 
@@ -28,9 +28,50 @@ export default function ModelManager({
     manageWhisperModel,
     cancelWhisperModelDownload,
     deleteWhisperModel,
+    discardPartialDownload,
+    discardingModelId,
   } = models;
+  const busy = modelAction !== null || whisperAction !== null || discardingModelId !== null;
+  const running = (id: string) => modelAction === id || whisperAction?.modelId === id;
+  const interrupted = [
+    ...interruptedDownloads(whisperModels).map((entry) => ({ ...entry, kind: "whisper" as const })),
+    ...interruptedDownloads(textModels).map((entry) => ({ ...entry, kind: "text" as const })),
+  ].filter((entry) => !running(entry.model.id));
   return (
     <>
+      {interrupted.length > 0 && (
+        <section className="interrupted-downloads" aria-label="Unterbrochene Downloads">
+          <h3>Unterbrochene Downloads</h3>
+          <div className="model-list">
+            {interrupted.map(({ model, percent, kind }) => (
+              <div className="model" key={model.id}>
+                <div>
+                  <strong>{model.name}</strong>
+                  <span>
+                    {formatBytes(model.partialBytes)} geladen
+                    {percent !== undefined && ` · ca. ${percent}%`}
+                  </span>
+                </div>
+                <button
+                  onClick={() =>
+                    void (kind === "text" ? manageModel(model) : manageWhisperModel(model))
+                  }
+                  disabled={busy}
+                >
+                  Fortsetzen
+                </button>
+                <button
+                  className="delete-model"
+                  onClick={() => void discardPartialDownload(model, kind)}
+                  disabled={busy}
+                >
+                  Verwerfen
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <details>
         <summary>
           Transkriptionsqualität <span>⌄</span>

@@ -27,6 +27,7 @@ export function useModelManager({
   const [whisperAction, setWhisperAction] = useState<WhisperAction>(null);
   const [whisperMessage, setWhisperMessage] = useState("");
   const [modelWarming, setModelWarming] = useState(false);
+  const [discardingModelId, setDiscardingModelId] = useState<string | null>(null);
   const activationTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -161,6 +162,27 @@ export function useModelManager({
       setWhisperAction(null);
     }
   }
+  async function discardPartialDownload(model: TextModel, kind: "text" | "whisper") {
+    if (discardingModelId !== null) return;
+    if (!confirm(`Unfertigen Download von ${model.name} verwerfen?`)) return;
+    setDiscardingModelId(model.id);
+    try {
+      const command =
+        kind === "text" ? "discard_text_model_partial" : "discard_whisper_model_partial";
+      const models = await invoke<TextModel[]>(command, { modelId: model.id });
+      if (kind === "text") {
+        setTextModels(models);
+        setModelMessage(`Der unfertige Download von ${model.name} wurde verworfen.`);
+      } else {
+        setWhisperModels(models);
+        setWhisperMessage(`Der unfertige Download von ${model.name} wurde verworfen.`);
+      }
+    } catch (error) {
+      (kind === "text" ? setModelMessage : setWhisperMessage)(String(error));
+    } finally {
+      setDiscardingModelId(null);
+    }
+  }
   async function cancelWhisperModelDownload(modelId: string) {
     await invoke("cancel_text_model_download", { modelId });
     setWhisperMessage("Download wird abgebrochen — der bisherige Fortschritt bleibt erhalten.");
@@ -190,6 +212,8 @@ export function useModelManager({
     manageWhisperModel,
     cancelWhisperModelDownload,
     deleteWhisperModel,
+    discardPartialDownload,
+    discardingModelId,
   };
 }
 
