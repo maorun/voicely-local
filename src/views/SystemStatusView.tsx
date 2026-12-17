@@ -1,14 +1,17 @@
 import type { SystemStatus } from "../hooks/useEngineStatus";
+import type { useReleaseCheck } from "../hooks/useReleaseCheck";
 
 /** Shows which local components are ready. */
 export default function SystemStatusView({
   systemStatus,
   microphonePermission,
   refreshSystemStatus,
+  releaseCheck,
 }: {
   systemStatus: SystemStatus | null;
   microphonePermission: PermissionState | "unsupported";
   refreshSystemStatus: () => Promise<void>;
+  releaseCheck: ReturnType<typeof useReleaseCheck>;
 }) {
   return (
     <section className="system-check">
@@ -34,6 +37,31 @@ export default function SystemStatusView({
             {ok ? "●" : "○"} {label}
           </span>
         ))}
+      </div>
+      <div className="release-check">
+        <button
+          className="refresh-microphones"
+          disabled={releaseCheck.checking || !releaseCheck.available}
+          onClick={releaseCheck.check}
+        >
+          {releaseCheck.checking ? "Prüfe …" : "Nach Updates suchen"}
+        </button>
+        {releaseCheck.result && (
+          <span role="status">
+            {releaseCheck.result.message}{" "}
+            {releaseCheck.result.url && (
+              <a
+                href={releaseCheck.result.url}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void releaseCheck.openRelease();
+                }}
+              >
+                Release-Seite öffnen
+              </a>
+            )}
+          </span>
+        )}
       </div>
     </section>
   );

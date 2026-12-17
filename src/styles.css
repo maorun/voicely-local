@@ -1393,3 +1393,11 @@ legend {
   color: #8e9689;
   margin: 8px 0 12px;
 }
+
+.release-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
