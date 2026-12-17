@@ -171,7 +171,7 @@ function localDayKey(date: Date) {
 
 // Groups the local history by local calendar day, newest day first.
 // WPM uses the recorded microphone duration only; entries without a valid duration do not count towards the median.
-// Entries with an unparsable createdAt cannot be assigned to a day and are skipped here, but still count in the total word count.
+// Entries with an unparsable createdAt cannot be assigned to a day and are ignored here.
 export function computeDailyStats(entries: DictationEntry[]): DailyStats[] {
   const days = new Map<string, { words: number; dictations: number; wpm: number[] }>();
   for (const entry of entries) {

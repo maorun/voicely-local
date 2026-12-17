@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { buildHistoryExport, computeDailyStats, type DictationEntry, type HistoryExportFormat } from "../history";
 
 /** Shows the local dictation history with search, open, copy and delete actions. */
@@ -25,7 +25,7 @@ export default function HistoryView({
       .toLocaleLowerCase()
       .includes(historyQuery.trim().toLocaleLowerCase()),
   );
-  const dailyStats = computeDailyStats(history).slice(0, 7);
+  const dailyStats = useMemo(() => computeDailyStats(history).slice(0, 7), [history]);
   // Export the visible entries. Rust opens the save dialog and writes the file, so the WebView never picks the path.
   async function exportEntries(format: HistoryExportFormat) {
     if (exportingRef.current) return;
@@ -81,7 +81,7 @@ export default function HistoryView({
       {dailyStats.length > 0 && (
         <details className="daily-stats">
           <summary>
-            Statistik der letzten Tage <span>⌄</span>
+            Letzte 7 Tage mit Diktaten <span>⌄</span>
           </summary>
           <table>
             <thead>
