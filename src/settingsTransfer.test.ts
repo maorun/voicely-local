@@ -134,6 +134,17 @@ describe("parseSettingsImport", () => {
   });
 });
 
+describe("recording sound", () => {
+  it("round-trips the recording sound and falls back to the default for a wrong type", () => {
+    const off = imported(
+      buildSettingsExport({ ...DEFAULT_SETTINGS, recordingSoundEnabled: false }),
+    );
+    expect(off.settings.recordingSoundEnabled).toBe(false);
+    const wrong = imported(wrap({ recordingSoundEnabled: "no" }));
+    expect(wrong.settings.recordingSoundEnabled).toBe(DEFAULT_SETTINGS.recordingSoundEnabled);
+  });
+});
+
 describe("parseSettingsImport limits", () => {
   it("rejects key-less and modifier-only shortcuts", () => {
     const result = imported(wrap({ shortcut: "Control+Alt", commandShortcut: "foo+bar" }));
