@@ -12,6 +12,7 @@ import {
 import { openCapture, PRE_ROLL_SAMPLES, recordWav, type Capture, type Recording } from "../audio";
 import { applyProfile, lookupProfile, type AppProfile } from "../appProfiles";
 import { createClipboardPaster } from "../clipboard";
+import { createCuePlayer, preRollStreamWanted, selectPreRoll, webAudioTone } from "../cues";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "../cancelDictation";
 import {
   applyLearnedRules,
@@ -79,6 +80,9 @@ export function useDictation({
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rewriting, setRewriting] = useState(false);
+  const soundEnabledRef = useRef(settings.recordingSoundEnabled);
+  soundEnabledRef.current = settings.recordingSoundEnabled;
+  const playCue = useRef(createCuePlayer(() => soundEnabledRef.current, webAudioTone)).current;
   const textRef = useRef("");
   textRef.current = text;
   // Profile of the app that was frontmost when the current dictation started. Memory only, never persisted.
@@ -135,6 +139,8 @@ export function useDictation({
       const { wavBase64, sampleCount, recordedSampleCount, speechDetected } =
         await recorder.finish();
       if (run.cancelled) return;
+      // The capture is closed now, so the stop tone never lands in the recording.
+      void playCue("stop");
       const effective = applyProfile(settings, await (profilePromise ?? null));
       if (run.cancelled) return;
       // WPM measures recorded microphone audio only (16 kHz mono, pre-roll included), never transcription, rewriting, or paste latency.
@@ -362,8 +368,11 @@ export function useDictation({
       autoStoppingRef.current = false;
       const idleCapture = preRollRef.current;
       preRollRef.current = null;
-      preRoll = idleCapture?.isLive() ? idleCapture : undefined;
+      // An idle pre-roll stream would buffer the start tone, so the tone replaces the pre-roll.
+      preRoll = selectPreRoll(idleCapture, soundEnabledRef.current);
       if (idleCapture && !preRoll) void idleCapture.close();
+      // The start tone ends before the recording begins, so the microphone never captures it.
+      await playCue("start");
       stopRef.current = await recordWav(
         setRecording,
         handleAudioLevel,
@@ -397,13 +406,14 @@ export function useDictation({
     settings.microphoneId,
     settings.audioProcessing,
     settings.appProfiles,
+    playCue,
     stop,
   ]);
   // Pre-roll: keep ~1 s of microphone audio in memory only while the app is idle. A start moves the open stream into the recording,
   // so the buffer is prepended and discarded on stop. Open it only when permission is already granted: passive checks must not trigger a dialog.
   useEffect(() => {
     if (
-      !settings.preRollEnabled ||
+      !preRollStreamWanted(settings.preRollEnabled, settings.recordingSoundEnabled) ||
       microphonePermission !== "granted" ||
       onboarding ||
       recording ||
@@ -432,6 +442,7 @@ export function useDictation({
     };
   }, [
     settings.preRollEnabled,
+    settings.recordingSoundEnabled,
     settings.microphoneId,
     settings.audioProcessing,
     microphonePermission,

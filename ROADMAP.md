@@ -39,15 +39,6 @@ No open entry.
 - **Goal:** Write the settings object to a JSON file, and read it back with a schema check. Register the imported shortcuts through the existing atomic registration, and fall back to the old shortcut when the new accelerator fails.
 - **Acceptance test:** An import of a file with an unknown field keeps the default value of that field. An import with an unavailable accelerator keeps the active shortcut and shows a message.
 
-### Play a short sound at the recording start and the recording stop
-
-- **Rank:** Feature model. Total 21/40 (dictation 6, privacy 7, harmony 5, safety 3). Effort S. Estimate.
-- **Area:** feature, audio, ui.
-- **Code:** `src/App.tsx`, `src/audio.ts`, `src/styles.css`.
-- **Problem:** A push-to-talk user with a hidden overlay gets no feedback for the recording state, and speaks into a stopped recording.
-- **Goal:** Play a short local sound at the start and at the stop. Add a setting that switches the sound off, and keep the sound off during the audio capture of the same device.
-- **Acceptance test:** The start sound plays once per dictation with the setting on, and never with the setting off.
-
 ## Priority 4
 
 ### Send the dictation to a selected target application

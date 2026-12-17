@@ -24,6 +24,34 @@ describe("loadSettings", () => {
     expect(settings).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("enables the recording sound by default and keeps an explicit opt-out", () => {
+    expect(loadSettings(fakeStorage()).recordingSoundEnabled).toBe(true);
+    const storage = fakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({ recordingSoundEnabled: false }),
+    });
+    expect(loadSettings(storage).recordingSoundEnabled).toBe(false);
+  });
+
+  it("keeps the pre-roll of an existing user by switching the new sound off", () => {
+    const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ preRollEnabled: true }) });
+    const settings = loadSettings(storage);
+    expect(settings.preRollEnabled).toBe(true);
+    expect(settings.recordingSoundEnabled).toBe(false);
+  });
+
+  it("respects an explicit sound choice together with the pre-roll", () => {
+    const storage = fakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({ preRollEnabled: true, recordingSoundEnabled: true }),
+    });
+    expect(loadSettings(storage).recordingSoundEnabled).toBe(true);
+  });
+
+  it.each(["null", "5", "[]", "true"])("loads the defaults for the stored value %s", (raw) => {
+    const settings = loadSettings(fakeStorage({ [SETTINGS_KEY]: raw }));
+    expect(settings.recordingSoundEnabled).toBe(true);
+    expect(settings.preRollEnabled).toBe(false);
+  });
+
   it("forces auto-paste on once and records the migration", () => {
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ autoPasteEnabled: false }) });
     expect(loadSettings(storage).autoPasteEnabled).toBe(true);

@@ -185,6 +185,18 @@ export default function SettingsView({
         <label className="wifi-only">
           <input
             type="checkbox"
+            checked={settings.recordingSoundEnabled}
+            onChange={(event) => update("recordingSoundEnabled", event.target.checked)}
+          />{" "}
+          Signalton bei Aufnahmestart und -ende{" "}
+          <span>
+            Spielt einen kurzen lokalen Ton vor dem Start und nach dem Ende der Aufnahme. Der Ton
+            wird nie mit aufgenommen. Bei aktivem Ton bleibt der Vorlauf-Puffer aus.
+          </span>
+        </label>
+        <label className="wifi-only">
+          <input
+            type="checkbox"
             checked={autostartEnabled}
             onChange={() => void toggleAutostart()}
           />{" "}
@@ -247,14 +259,15 @@ export default function SettingsView({
           <label>
             <input
               type="checkbox"
-              checked={settings.preRollEnabled}
+              checked={settings.preRollEnabled && !settings.recordingSoundEnabled}
+              disabled={settings.recordingSoundEnabled}
               onChange={(event) => update("preRollEnabled", event.target.checked)}
             />{" "}
             Vorlauf-Puffer (1 Sekunde){" "}
             <span>
               Hält im Leerlauf das Mikrofon offen und speichert die letzte Sekunde nur im
               Arbeitsspeicher, damit das erste Wort nicht fehlt. Das Mikrofon-Symbol von macOS
-              bleibt dann sichtbar.
+              bleibt dann sichtbar. Nicht verfügbar, solange der Signalton aktiv ist.
             </span>
           </label>
         </fieldset>
