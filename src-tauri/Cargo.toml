@@ -1,6 +1,6 @@
 [package]
 name = "voicely-local"
-version = "0.1.27"
+version = "0.1.28"
 default-run = "voicely-local"
 description = "A private, local-first voice writing assistant"
 authors = ["You"]
