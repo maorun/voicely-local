@@ -149,14 +149,27 @@ export function buildHistoryExport(entries: DictationEntry[], format: HistoryExp
   return `# Voicely Verlauf\n\n${sections.join("\n")}`;
 }
 
-export type DailyStats = { day: string; words: number; dictations: number; medianWpm: number | null };
+export type DailyStats = {
+  day: string;
+  words: number;
+  dictations: number;
+  medianWpm: number | null;
+};
 
 // Persisted entries are only checked for key presence, so a non-string text counts as 0 words instead of throwing.
-export function wordCount(value: unknown) { return typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean).length : 0; }
+export function wordCount(value: unknown) {
+  return typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean).length : 0;
+}
 
 // True only for a finite, positive microphone-recording duration. Shared by the hero WPM and the daily median.
-export function hasRecordingDuration(entry: DictationEntry): entry is DictationEntry & { durationSeconds: number } {
-  return typeof entry.durationSeconds === "number" && Number.isFinite(entry.durationSeconds) && entry.durationSeconds > 0;
+export function hasRecordingDuration(
+  entry: DictationEntry,
+): entry is DictationEntry & { durationSeconds: number } {
+  return (
+    typeof entry.durationSeconds === "number" &&
+    Number.isFinite(entry.durationSeconds) &&
+    entry.durationSeconds > 0
+  );
 }
 
 function median(values: number[]) {
@@ -182,10 +195,15 @@ export function computeDailyStats(entries: DictationEntry[]): DailyStats[] {
     const words = wordCount(entry.text);
     day.words += words;
     day.dictations += 1;
-    if (hasRecordingDuration(entry)) day.wpm.push(words / entry.durationSeconds * 60);
+    if (hasRecordingDuration(entry)) day.wpm.push((words / entry.durationSeconds) * 60);
     days.set(key, day);
   }
   return [...days.entries()]
     .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
-    .map(([day, value]) => ({ day, words: value.words, dictations: value.dictations, medianWpm: value.wpm.length ? Math.round(median(value.wpm)) : null }));
+    .map(([day, value]) => ({
+      day,
+      words: value.words,
+      dictations: value.dictations,
+      medianWpm: value.wpm.length ? Math.round(median(value.wpm)) : null,
+    }));
 }

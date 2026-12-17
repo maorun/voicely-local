@@ -1,7 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useMemo, useRef, useState } from "react";
-import { buildHistoryExport, computeDailyStats, type DictationEntry, type HistoryExportFormat } from "../history";
+import {
+  buildHistoryExport,
+  computeDailyStats,
+  type DictationEntry,
+  type HistoryExportFormat,
+} from "../history";
 
 /** Shows the local dictation history with search, open, copy and delete actions. */
 export default function HistoryView({

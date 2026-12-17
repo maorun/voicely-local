@@ -1351,4 +1351,45 @@ legend {
   font-size: 0.85rem;
 }
 
-.daily-stats{margin-top:14px;padding:0 14px;border:1px solid #30342d;border-radius:9px;background:#181a16;color:#ccd1c5}.daily-stats summary{padding:12px 0;cursor:pointer;font-size:12px;font-weight:700;display:flex;justify-content:space-between}.daily-stats table{width:100%;border-collapse:collapse;font:11px "DM Mono"}.daily-stats th,.daily-stats td{padding:6px 4px;text-align:right}.daily-stats th:first-child,.daily-stats td:first-child{text-align:left}.daily-stats th{color:#8e9689;font-weight:500}.daily-stats td:nth-child(2){color:#c9fb58}.daily-stats p{font-size:10px;color:#8e9689;margin:8px 0 12px}
+.daily-stats {
+  margin-top: 14px;
+  padding: 0 14px;
+  border: 1px solid #30342d;
+  border-radius: 9px;
+  background: #181a16;
+  color: #ccd1c5;
+}
+.daily-stats summary {
+  padding: 12px 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  justify-content: space-between;
+}
+.daily-stats table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 11px "DM Mono";
+}
+.daily-stats th,
+.daily-stats td {
+  padding: 6px 4px;
+  text-align: right;
+}
+.daily-stats th:first-child,
+.daily-stats td:first-child {
+  text-align: left;
+}
+.daily-stats th {
+  color: #8e9689;
+  font-weight: 500;
+}
+.daily-stats td:nth-child(2) {
+  color: #c9fb58;
+}
+.daily-stats p {
+  font-size: 10px;
+  color: #8e9689;
+  margin: 8px 0 12px;
+}

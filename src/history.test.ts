@@ -317,8 +317,21 @@ describe("buildHistoryExport", () => {
   });
 });
 
-const words = (count: number) => Array.from({ length: count }, (_, index) => `wort${index}`).join(" ");
-const statEntry = (id: string, createdAt: Date, wordTotal: number, durationSeconds?: number): DictationEntry => ({ id, createdAt: createdAt.toISOString(), text: words(wordTotal), raw: "", language: "de", durationSeconds });
+const words = (count: number) =>
+  Array.from({ length: count }, (_, index) => `wort${index}`).join(" ");
+const statEntry = (
+  id: string,
+  createdAt: Date,
+  wordTotal: number,
+  durationSeconds?: number,
+): DictationEntry => ({
+  id,
+  createdAt: createdAt.toISOString(),
+  text: words(wordTotal),
+  raw: "",
+  language: "de",
+  durationSeconds,
+});
 
 describe("computeDailyStats", () => {
   it("gruppiert Einträge von 2 Tagen mit Wortzahl, Anzahl und Median-WPM", () => {
@@ -346,7 +359,9 @@ describe("computeDailyStats", () => {
   });
 
   it("liefert null ohne Aufnahmedauer und eine leere Liste ohne Einträge", () => {
-    expect(computeDailyStats([statEntry("a", new Date(2026, 10, 28, 9), 10)])[0].medianWpm).toBeNull();
+    expect(
+      computeDailyStats([statEntry("a", new Date(2026, 10, 28, 9), 10)])[0].medianWpm,
+    ).toBeNull();
     expect(computeDailyStats([])).toEqual([]);
   });
 
@@ -380,7 +395,12 @@ describe("computeDailyStats", () => {
     expect(wordCount(undefined)).toBe(0);
     expect(wordCount(42)).toBe(0);
     expect(hasRecordingDuration(statEntry("a", new Date(), 1, 2))).toBe(true);
-    expect(hasRecordingDuration({ ...statEntry("b", new Date(), 1), durationSeconds: "5" as unknown as number })).toBe(false);
+    expect(
+      hasRecordingDuration({
+        ...statEntry("b", new Date(), 1),
+        durationSeconds: "5" as unknown as number,
+      }),
+    ).toBe(false);
     expect(hasRecordingDuration(statEntry("c", new Date(), 1, NaN))).toBe(false);
   });
 });
