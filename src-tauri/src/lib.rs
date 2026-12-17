@@ -1015,7 +1015,7 @@ fn wait_for_focus(target: &str, timeout: Duration, poll: Duration, identity: imp
 fn activate_paste_target(target: &str) -> Result<(), String> {
     let status = Command::new("open").arg(target).status().map_err(|error| format!("Ziel-App konnte nicht aktiviert werden: {error}"))?;
     if !status.success() { return Err("Ziel-App konnte nicht aktiviert werden. Der Text bleibt im Editor.".into()); }
-    wait_for_focus(target, Duration::from_secs(5), Duration::from_millis(150), frontmost_application_identity)?;
+    wait_for_focus(target, Duration::from_secs(15), Duration::from_millis(150), frontmost_application_identity)?;
     // The app owns the focus, but its text field needs a moment before it accepts Command-V.
     std::thread::sleep(Duration::from_millis(250));
     Ok(())

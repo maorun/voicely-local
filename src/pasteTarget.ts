@@ -39,3 +39,14 @@ export function pasteTargetOptions(
   }
   return options;
 }
+
+/** Clears the paste target when no app command lists it anymore, so a later paste never fails on a stale target. */
+export function pruneStalePasteTarget(
+  pasteTargetAppPath: string,
+  customAppCommands: CustomAppCommand[],
+): string {
+  const selected = pasteTargetAppPath.trim();
+  return customAppCommands.some((command) => command.appPath === selected)
+    ? pasteTargetAppPath
+    : "";
+}

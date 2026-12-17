@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { appLabel, pasteTargetLabel, pasteTargetOptions, resolvePasteTarget } from "./pasteTarget";
+import {
+  appLabel,
+  pasteTargetLabel,
+  pasteTargetOptions,
+  pruneStalePasteTarget,
+  resolvePasteTarget,
+} from "./pasteTarget";
 
 const apps = [
   { phrase: "öffne notion", appPath: "/Applications/Notion.app" },
@@ -40,5 +46,13 @@ describe("pasteTargetLabel", () => {
   it("names the selected app and returns null for the frontmost app", () => {
     expect(pasteTargetLabel("/Applications/Notes.app")).toBe("Notes");
     expect(pasteTargetLabel("  ")).toBeNull();
+  });
+});
+
+describe("pruneStalePasteTarget", () => {
+  it("keeps a listed target and clears a removed or empty one", () => {
+    expect(pruneStalePasteTarget("/Applications/Notes.app", apps)).toBe("/Applications/Notes.app");
+    expect(pruneStalePasteTarget("/Applications/Notes.app", [apps[0]])).toBe("");
+    expect(pruneStalePasteTarget("", apps)).toBe("");
   });
 });
