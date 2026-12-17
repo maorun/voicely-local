@@ -29,6 +29,7 @@ export type Settings = {
   correctionMemoryEnabled: boolean;
   correctionMemoryUrl: string;
   preRollEnabled: boolean;
+  recordingSoundEnabled: boolean;
   appProfiles: AppProfile[];
   historyMaxEntries: number;
   historyMaxAgeDays: number;
@@ -61,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   correctionMemoryEnabled: false,
   correctionMemoryUrl: DEFAULT_MEMORY_URL,
   preRollEnabled: false,
+  recordingSoundEnabled: true,
   appProfiles: [],
   historyMaxEntries: 100,
   historyMaxAgeDays: 0,
@@ -70,10 +72,13 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** Reads the stored settings, applies the one-time migrations and sanitizes the lists. */
 export function loadSettings(storage: StorageLike = localStorage): Settings {
-  const loaded = {
-    ...DEFAULT_SETTINGS,
-    ...JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY) || "{}"),
-  };
+  const parsed = JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY) || "{}");
+  const stored: Partial<Settings> = parsed && typeof parsed === "object" ? parsed : {};
+  const loaded = { ...DEFAULT_SETTINGS, ...stored };
+  // The recording sound replaces the pre-roll. A user who saved the pre-roll before the sound existed keeps it.
+  if (stored.preRollEnabled === true && stored.recordingSoundEnabled === undefined) {
+    loaded.recordingSoundEnabled = false;
+  }
   // One-time migration: auto-paste changed from opt-in to opt-out by default.
   // Existing local installs already have an explicit `false` persisted, so a
   // plain default change wouldn't affect them without this forced override.
