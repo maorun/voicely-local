@@ -8,6 +8,7 @@ mod correction_memory;
 mod whisper_prompt;
 use correction_memory::MemoryConfig;
 mod tray;
+mod release_check;
 
 const WHISPER_RESOURCE: &str = "resources/models/ggml-small.bin";
 const ACTIVE_MODEL_FILE: &str = "active-text-model";
@@ -650,6 +651,11 @@ async fn learned_vocabulary(memory: Option<MemoryConfig>) -> Result<Vec<String>,
     tauri::async_runtime::spawn_blocking(move || correction_memory::learned_vocabulary(memory.as_ref())).await.map_err(|e| format!("Vorschläge konnten nicht geladen werden: {e}"))
 }
 #[tauri::command]
+async fn check_latest_release(current_version: String) -> Result<release_check::ReleaseCheck, String> {
+    // Runs only when the user clicks "Nach Updates suchen".
+    tauri::async_runtime::spawn_blocking(move || release_check::check(&current_version)).await.map_err(|e| format!("Update-Prüfung fehlgeschlagen: {e}"))?
+}
+#[tauri::command]
 fn validate_correction_memory_url(url: String) -> Result<String, String> { correction_memory::validate_loopback_url(&url) }
 
 #[tauri::command]
@@ -1138,7 +1144,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.

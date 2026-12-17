@@ -34,15 +34,6 @@ No open entry.
 
 ## Priority 5
 
-### Check for a new release on request
-
-- **Rank:** Feature model. Total 14/40 (dictation 3, privacy 3, harmony 4, safety 4). Effort S. Estimate.
-- **Area:** feature, release, settings.
-- **Code:** `src-tauri/src/lib.rs`, `src/App.tsx`, `scripts/create-user-dmg.sh`.
-- **Problem:** The app shows the installed version only. A user does not know about a newer DMG, and compares the version by hand.
-- **Goal:** Add a manual "check for updates" action that reads the latest release tag from the project repository and compares it to the bundle version. Send no identifier, run no automatic check, and show the release page link only.
-- **Acceptance test:** The action reports "up to date" for an equal version and shows the link for a higher version. No request leaves the app without the user action.
-
 ## Rules for ranking
 
 Rate each entry with the **Feature model**. The model has four criteria. Each criterion has a value from 0 to 10. The total score is the sum, with a maximum of 40.

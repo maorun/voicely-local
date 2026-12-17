@@ -20,6 +20,7 @@ A privacy-first, local desktop voice-writing assistant for macOS. Speak naturall
 - **Local history and stats:** text-only history, word counts, dictation WPM, and a per-day view with word count, dictation count and median WPM. Audio is never stored. Settings limit the history by entry count (default 100) and by age in days (default off); Voicely deletes each entry over a limit on load and on write. The history view exports the shown entries as Markdown or JSON to a file that you select. The export holds text and metadata only, never audio.
 - **Settings export and import:** the settings view writes your preferences, dictionary, vocabulary, voice commands, app profiles, rewrite actions and shortcuts to a JSON file that you select, and reads such a file back with a schema check. An unknown or invalid field keeps its default value. An imported shortcut goes through the atomic registration; when the accelerator is unavailable, the active shortcut stays and a message appears. The file never holds dictations, the microphone, the correction memory or the history limits.
 - **Safe model management:** optional text models are explicitly downloaded, resumable, cancellable, and SHA-256 validated. Interrupted downloads stay listed in the settings with their size and offer a resume and a discard action.
+- **Update check on request:** the button "Nach Updates suchen" in the system status reads the latest release tag of the project repository from GitHub and compares it with the installed version. The app shows "up to date", or a link to the release page for a higher version. The check runs only after a click. The request carries no identifier, no version and no cookie, and the app starts no automatic check.
 
 ## Privacy
 
@@ -29,6 +30,7 @@ Voicely is designed to keep sensitive content on the device:
 - No transcripts or writing-model prompts are sent to a cloud API.
 - Audio is not stored in history.
 - Optional text models are downloaded only after a user action.
+- The only request without a download is the update check. It runs only after a click on "Nach Updates suchen" and sends no identifier.
 - Diagnostics are local, capped in size, and can be cleared from the app.
 
 ## Requirements

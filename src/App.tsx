@@ -24,6 +24,7 @@ import DiagnosticsView from "./views/DiagnosticsView";
 import HeroView from "./views/HeroView";
 import HistoryView from "./views/HistoryView";
 import SettingsView from "./views/SettingsView";
+import { useReleaseCheck } from "./hooks/useReleaseCheck";
 import SystemStatusView from "./views/SystemStatusView";
 import WorkspaceView from "./views/WorkspaceView";
 
@@ -41,6 +42,7 @@ export default function App() {
   );
   const [recordingCommand, setRecordingCommand] = useState(false);
   const [appVersion, setAppVersion] = useState("");
+  const releaseCheck = useReleaseCheck(appVersion);
   const shortcutActionRef = useRef<(state: ShortcutState) => void>(() => undefined);
   const commandShortcutActionRef = useRef<(state: ShortcutState) => void>(() => undefined);
   useEffect(() => {
@@ -186,6 +188,7 @@ export default function App() {
         systemStatus={systemStatus}
         microphonePermission={microphone.microphonePermission}
         refreshSystemStatus={refreshSystemStatus}
+        releaseCheck={releaseCheck}
       />
       <SettingsView
         settings={settings}
