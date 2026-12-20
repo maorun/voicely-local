@@ -41,6 +41,21 @@ struct TranscriptionState { running: Arc<Mutex<HashMap<String, Arc<RunningTransc
 const MAX_EARLY_CANCELS: usize = 16;
 
 const TRANSCRIPTION_CANCELLED: &str = "Transkription abgebrochen.";
+const TRANSCRIPTION_TIMEOUT: &str = "Transkription überschritt das Zeitlimit. Der Whisper-Worker wurde beendet. Der Text bleibt unverändert.";
+/// Fixed part of the transcription deadline, in seconds. It covers the model load and the worker start.
+const TRANSCRIPTION_BASE_SECS: u64 = 30;
+/// Audio rate that the WAV encoder of the app writes: 16 kHz, mono, 16 bit. Used when a header is unreadable.
+const DEFAULT_WAV_BYTES_PER_SEC: u64 = 32_000;
+/// Bounds for the byte rate from the WAV header. They keep a wrong header from giving a huge or a too short deadline.
+const WAV_BYTES_PER_SEC_RANGE: std::ops::RangeInclusive<u64> = 8_000..=384_000;
+
+/// Gives a transcription a deadline of 30 seconds plus 3 times the recording length.
+/// The length comes from the WAV byte rate, with a fallback to the app's own encoding.
+fn transcription_deadline(wav: &[u8]) -> Duration {
+    let byte_rate = wav.get(28..32).and_then(|bytes| bytes.try_into().ok()).map(u32::from_le_bytes).filter(|rate| *rate > 0).map_or(DEFAULT_WAV_BYTES_PER_SEC, u64::from).clamp(*WAV_BYTES_PER_SEC_RANGE.start(), *WAV_BYTES_PER_SEC_RANGE.end());
+    let audio_secs = (wav.len() as u64).saturating_sub(44) / byte_rate;
+    Duration::from_secs(TRANSCRIPTION_BASE_SECS.saturating_add(audio_secs.saturating_mul(3)))
+}
 
 /// Kills the Whisper worker of one request. Returns false when no such worker runs, for example after it finished.
 fn kill_transcription(state: &TranscriptionState, request_id: &str) -> Result<bool, String> {
@@ -83,8 +98,9 @@ fn take_early_cancel(state: &TranscriptionState, request_id: &str) -> Result<boo
 
 /// Runs a worker process and returns its output. stdout and stderr drain concurrently from the start, so a chatty
 /// worker cannot block on a full pipe. A request ID makes the run cancellable through `kill_transcription`.
+/// The worker is killed and reaped when `deadline` passes, so a hung worker cannot keep the dictation in processing state.
 /// The optional vocabulary prompt comes from private data, so it goes through the worker's stdin and never through its arguments.
-fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, prompt: Option<&str>, mut command: Command) -> Result<std::process::Output, String> {
+fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, prompt: Option<&str>, deadline: Duration, mut command: Command) -> Result<std::process::Output, String> {
     // A cancel that arrived before the worker started prevents the start.
     if let Some(id) = request_id { if take_early_cancel(state, id)? { return Err(TRANSCRIPTION_CANCELLED.into()); } }
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -99,6 +115,7 @@ fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, prompt:
     let err_thread = thread::spawn(move || { let mut buffer = Vec::new(); if let Some(pipe) = err.as_mut() { let _ = pipe.read_to_end(&mut buffer); } buffer });
     let entry = Arc::new(RunningTranscription { child: Mutex::new(child), cancelled: std::sync::atomic::AtomicBool::new(false) });
     if let Some(id) = request_id { register_running(state, id, &entry)?; }
+    let started = Instant::now();
     let status = loop {
         // Leave the loop on every error, so the registry entry and the output threads are always cleaned up.
         match entry.child.lock() {
@@ -109,9 +126,10 @@ fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, prompt:
             },
             Err(_) => break Err("Whisper-Worker konnte nicht gesperrt werden.".to_string()),
         }
+        if started.elapsed() >= deadline { break Err(TRANSCRIPTION_TIMEOUT.to_string()); }
         thread::sleep(Duration::from_millis(25));
     };
-    // After a wait error the worker can still run. Kill and reap it, so the reader threads below reach end of file.
+    // After a wait error or a timeout the worker can still run. Kill and reap it, so the reader threads below reach end of file.
     if status.is_err() { let mut child = entry.child.lock().unwrap_or_else(|poisoned| poisoned.into_inner()); let _ = child.kill(); let _ = child.wait(); }
     // Always unregister, including after a cancel or a wait error.
     if let Some(id) = request_id { if let Ok(mut running) = state.running.lock() { running.remove(id); } }
@@ -1072,6 +1090,7 @@ fn paste_into_active_app(app: AppHandle, restore_window: Option<bool>, target_ap
 #[tauri::command(async)]
 fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: TranscriptionRequest) -> Result<TranscriptionResult, String> {
     let audio = STANDARD.decode(request.wav_base64).map_err(|_| "Ungültige Audiodaten")?;
+    let deadline = transcription_deadline(&audio);
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?; fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis();
     let (input, mut file) = (0_u64..).find_map(|attempt| {
@@ -1087,7 +1106,7 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
     let transcription = (|| {
         let mut command = std::process::Command::new(whisper_worker_path(&app)?);
         command.args([active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto")]);
-        run_cancellable(state.inner(), request.request_id.as_deref(), request.prompt.as_deref(), command)
+        run_cancellable(state.inner(), request.request_id.as_deref(), request.prompt.as_deref(), deadline, command)
     })();
     let _ = fs::remove_file(&input);
     let result = transcription?;
@@ -1244,7 +1263,7 @@ mod tests {
     #[test]
     fn cancel_kills_only_the_matching_transcription_worker() {
         let state = TranscriptionState::default();
-        let runner = { let state = state.clone(); thread::spawn(move || { let mut command = Command::new("sleep"); command.arg("30"); run_cancellable(&state, Some("t1"), None, command) }) };
+        let runner = { let state = state.clone(); thread::spawn(move || { let mut command = Command::new("sleep"); command.arg("30"); run_cancellable(&state, Some("t1"), None, Duration::from_secs(30), command) }) };
         let started = Instant::now();
         while state.running.lock().expect("lock").is_empty() { assert!(started.elapsed() < Duration::from_secs(5), "worker did not register"); thread::sleep(Duration::from_millis(10)); }
         assert!(!kill_transcription(&state, "other").expect("kill other"));
@@ -1261,10 +1280,10 @@ mod tests {
         let state = TranscriptionState::default();
         assert!(!kill_transcription(&state, "t3").expect("early cancel"));
         let mut command = Command::new("echo"); command.arg("never");
-        assert_eq!(run_cancellable(&state, Some("t3"), None, command).expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
+        assert_eq!(run_cancellable(&state, Some("t3"), None, Duration::from_secs(30), command).expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
         assert!(state.cancelled_early.lock().expect("lock").is_empty());
         let mut command = Command::new("echo"); command.arg("again");
-        assert!(run_cancellable(&state, Some("t3"), None, command).is_ok());
+        assert!(run_cancellable(&state, Some("t3"), None, Duration::from_secs(30), command).is_ok());
     }
 
     #[cfg(unix)]
@@ -1294,10 +1313,45 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn hung_transcription_worker_stops_at_the_deadline_and_is_reaped() {
+        let state = TranscriptionState::default();
+        let pid_file = std::env::temp_dir().join(format!("voicely-timeout-test-{}.pid", std::process::id()));
+        let _ = fs::remove_file(&pid_file);
+        let mut command = Command::new("sh");
+        command.arg("-c").arg("echo $$ > \"$1\"; exec sleep 30").arg("sh").arg(&pid_file);
+        let started = Instant::now();
+        let error = run_cancellable(&state, Some("t6"), None, Duration::from_secs(2), command).expect_err("timeout");
+        assert_eq!(error, TRANSCRIPTION_TIMEOUT);
+        assert!(started.elapsed() < Duration::from_secs(10), "deadline did not stop the worker");
+        assert!(state.running.lock().expect("lock").is_empty());
+        let pid = fs::read_to_string(&pid_file).expect("pid file").trim().to_string();
+        let _ = fs::remove_file(&pid_file);
+        // A reaped child leaves no process entry. A zombie would still show a state here.
+        let listing = Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().expect("ps");
+        assert!(String::from_utf8_lossy(&listing.stdout).trim().is_empty(), "worker was not reaped");
+    }
+
+    #[test]
+    fn transcription_deadline_grows_with_the_audio_length() {
+        let wav = |seconds: usize| { let mut bytes = vec![0_u8; 44 + seconds * 32_000]; bytes[28..32].copy_from_slice(&32_000_u32.to_le_bytes()); bytes };
+        assert_eq!(transcription_deadline(&wav(0)), Duration::from_secs(30));
+        assert_eq!(transcription_deadline(&wav(10)), Duration::from_secs(60));
+        // An unreadable header falls back to the default byte rate and never panics.
+        assert_eq!(transcription_deadline(&[]), Duration::from_secs(30));
+        assert_eq!(transcription_deadline(&vec![0_u8; 44 + 64_000]), Duration::from_secs(36));
+        // A wrong byte rate in the header stays inside the bounds: rate 0 uses the default, rate 1 and a huge rate are clamped.
+        let with_rate = |rate: u32, bytes: usize| { let mut data = vec![0_u8; bytes]; data[28..32].copy_from_slice(&rate.to_le_bytes()); data };
+        assert_eq!(transcription_deadline(&with_rate(0, 44 + 64_000)), Duration::from_secs(36));
+        assert_eq!(transcription_deadline(&with_rate(1, 44 + 80_000)), Duration::from_secs(60));
+        assert_eq!(transcription_deadline(&with_rate(u32::MAX, 44 + 384_000 * 10)), Duration::from_secs(60));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn finished_transcription_worker_returns_its_output_and_unregisters() {
         let state = TranscriptionState::default();
         let mut command = Command::new("echo"); command.arg("hallo");
-        let output = run_cancellable(&state, Some("t2"), None, command).expect("output");
+        let output = run_cancellable(&state, Some("t2"), None, Duration::from_secs(30), command).expect("output");
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hallo");
         assert!(state.running.lock().expect("lock").is_empty());
     }

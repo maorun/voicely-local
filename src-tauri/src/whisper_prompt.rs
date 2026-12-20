@@ -75,7 +75,7 @@ mod tests {
         let run = |language: &str, prompt: Option<&str>| {
             let mut command = Command::new(&worker);
             command.args(["model.bin", "audio.wav", language]);
-            let output = crate::run_cancellable(&crate::TranscriptionState::default(), None, prompt, command).expect("run");
+            let output = crate::run_cancellable(&crate::TranscriptionState::default(), None, prompt, std::time::Duration::from_secs(30), command).expect("run");
             String::from_utf8_lossy(&output.stdout).to_string()
         };
         // Exactly three arguments, and the cleaned prompt text arrives after them through stdin.
