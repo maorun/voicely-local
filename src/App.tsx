@@ -16,6 +16,7 @@ import { useSettingsTransfer } from "./hooks/useSettingsTransfer";
 import { useShortcutSettings } from "./hooks/useShortcutSettings";
 import { useToast } from "./hooks/useToast";
 import { useTrayIntegration } from "./hooks/useTrayIntegration";
+import { pasteLastEntry } from "./trayState";
 import { useVocabulary } from "./hooks/useVocabulary";
 import { useVoiceCommands } from "./hooks/useVoiceCommands";
 import type { Settings } from "./settings";
@@ -115,6 +116,10 @@ export default function App() {
     startRecording: dictation.startRecording,
     stop: dictation.stop,
     stopCommand: commands.stopCommand,
+    historyCount: history.history.length,
+    accessibilityGranted: systemStatus?.accessibilityGranted ?? false,
+    pasteLast: () =>
+      pasteLastEntry(history.history, dictation.pasteHistoryText).then(() => undefined),
   });
   const settingsTransfer = useSettingsTransfer({
     settings,
