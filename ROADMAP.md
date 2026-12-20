@@ -91,15 +91,6 @@ No open entry.
 - **Goal:** Move the colors into CSS custom properties, and add a dark set under `prefers-color-scheme: dark`. Keep a contrast ratio of 4.5:1 for text.
 - **Acceptance test:** With the dark appearance, the main window and the overlay use the dark set. A contrast check of the text colors against the backgrounds gives 4.5:1 or more.
 
-### Pin history entries against the retention limits
-
-- **Rank:** Feature model. Total 24/40 (dictation 4, privacy 6, harmony 7, safety 7). Effort S. Estimate.
-- **Area:** feature, history.
-- **Location:** `src/history.ts` (`DictationEntry`, `applyRetention`), `src/views/HistoryView.tsx`, `src/history.test.ts`.
-- **Problem:** The retention removes each entry over the count or age limit. A user cannot keep a frequently used text, for example an address, without a higher limit for all entries.
-- **Goal:** Add an optional `pinned` field and a pin button. `applyRetention` keeps pinned entries and does not count them against the entry limit. Clearing the history removes pinned entries too.
-- **Acceptance test:** A unit test with a limit of 2 and 1 pinned old entry keeps the pinned entry and the 2 newest entries. The export holds the `pinned` field.
-
 ### Set the idle time of the text model worker
 
 - **Rank:** Feature model. Total 24/40 (dictation 4, privacy 7, harmony 7, safety 6). Effort S. Estimate.

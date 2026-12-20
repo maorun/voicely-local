@@ -4,11 +4,13 @@ import {
   applyRetention,
   clearHistory,
   countRemovedByRetention,
+  countRemovedByToggle,
   loadHistory,
   normalizeRetention,
   parseRetentionDraft,
   removeHistoryEntry,
   saveHistory,
+  togglePinHistoryEntry,
   type DictationEntry,
 } from "../history";
 import type { Settings } from "../settings";
@@ -78,6 +80,19 @@ export function useHistory(
   function removeEntry(id: string) {
     setHistory((current) => removeHistoryEntry(current, id));
   }
+  // A pin change can make the limits delete entries. Ask first, as for a changed limit.
+  function togglePin(id: string) {
+    const deleted = countRemovedByToggle(history, id, retentionRef.current);
+    if (
+      deleted > 0 &&
+      !confirm(
+        `Durch diese Änderung löscht Voicely ${deleted} gespeicherte${deleted === 1 ? "s Diktat" : " Diktate"} unwiderruflich. Fortfahren?`,
+      )
+    ) {
+      return;
+    }
+    setHistory((current) => togglePinHistoryEntry(current, id));
+  }
   function clearAll() {
     clearHistory();
     setHistory([]);
@@ -87,6 +102,7 @@ export function useHistory(
     history,
     addEntry,
     removeEntry,
+    togglePin,
     clearAll,
     retentionDraft,
     setRetentionDraft,

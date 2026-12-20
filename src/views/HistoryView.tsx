@@ -13,12 +13,14 @@ export default function HistoryView({
   history,
   onOpen,
   onRemove,
+  onTogglePin,
   onClearAll,
   onStatus,
 }: {
   history: DictationEntry[];
   onOpen: (entry: DictationEntry) => void;
   onRemove: (id: string) => void;
+  onTogglePin: (id: string) => void;
   onClearAll: () => void;
   onStatus: (message: string) => void;
 }) {
@@ -74,7 +76,7 @@ export default function HistoryView({
           <button
             className="clear-history"
             onClick={() => {
-              if (confirm("Alle lokalen Diktate löschen?")) {
+              if (confirm("Alle lokalen Diktate löschen, auch angeheftete?")) {
                 onClearAll();
               }
             }}
@@ -134,12 +136,16 @@ export default function HistoryView({
                     }).format(new Date(entry.createdAt))}
                   </time>
                   <span className="history-lang">{(entry.language || "de").toUpperCase()}</span>
+                  {entry.pinned === true && <span className="history-lang">Angeheftet</span>}
                 </div>
                 <p>{entry.text}</p>
               </div>
               <span>
                 <button onClick={() => onOpen(entry)}>Öffnen</button>
                 <button onClick={() => void writeText(entry.text)}>Kopieren</button>
+                <button aria-pressed={entry.pinned === true} onClick={() => onTogglePin(entry.id)}>
+                  {entry.pinned === true ? "Lösen" : "Anheften"}
+                </button>
                 <button className="delete-history" onClick={() => onRemove(entry.id)}>
                   Löschen
                 </button>

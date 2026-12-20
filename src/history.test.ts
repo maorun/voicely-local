@@ -5,12 +5,14 @@ import {
   buildHistoryExport,
   computeDailyStats,
   countRemovedByRetention,
+  countRemovedByToggle,
   hasRecordingDuration,
   loadHistory,
   normalizeRetention,
   parseRetentionDraft,
   removeHistoryEntry,
   saveHistory,
+  togglePinHistoryEntry,
   wordCount,
   type DictationEntry,
 } from "./history";
@@ -197,6 +199,93 @@ describe("history retention", () => {
       maxEntries: 1,
       maxAgeDays: 0,
     });
+  });
+});
+
+describe("pinned history entries", () => {
+  it("keeps a pinned old entry and the 2 newest entries with a count limit of 2", () => {
+    const entries = [
+      entry("n1", 0),
+      entry("n2", 0),
+      entry("n3", 0),
+      { ...entry("old", 50), pinned: true },
+    ];
+    const kept = applyRetention(entries, { maxEntries: 2, maxAgeDays: 0 }, NOW);
+    expect(kept.map((item) => item.id)).toEqual(["n1", "n2", "old"]);
+  });
+
+  it("keeps a pinned entry that is older than the age limit", () => {
+    const kept = applyRetention(
+      [entry("new", 0), { ...entry("old", 30), pinned: true }, entry("gone", 30)],
+      { maxEntries: 100, maxAgeDays: 1 },
+      NOW,
+    );
+    expect(kept.map((item) => item.id)).toEqual(["new", "old"]);
+  });
+
+  it("counts no pinned entry as removed", () => {
+    const entries = [entry("a", 0), { ...entry("b", 5), pinned: true }];
+    expect(countRemovedByRetention(entries, { maxEntries: 1, maxAgeDays: 1 }, NOW)).toBe(0);
+  });
+
+  it("toggles the pin of one entry only", () => {
+    const pinned = togglePinHistoryEntry([entry("a", 0), entry("b", 0)], "b");
+    expect(pinned.map((item) => item.pinned)).toEqual([undefined, true]);
+    expect(togglePinHistoryEntry(pinned, "b")[1].pinned).toBe(false);
+  });
+
+  it("counts only the removed unpinned entry in a mixed case", () => {
+    const entries = [entry("a", 0), entry("b", 0), { ...entry("c", 5), pinned: true }];
+    expect(countRemovedByRetention(entries, { maxEntries: 1, maxAgeDays: 0 }, NOW)).toBe(1);
+  });
+
+  it("treats a stored non-boolean pinned value as not pinned", () => {
+    const stored = [
+      entry("a", 0),
+      { ...entry("b", 0), pinned: "true" as unknown as boolean },
+      entry("legacy", 0),
+    ];
+    const store = stubStorage(stored);
+    expect(loadHistory({ maxEntries: 1, maxAgeDays: 0 }, NOW).map((item) => item.id)).toEqual([
+      "a",
+    ]);
+    expect(JSON.parse(store.get("voicely-dictation-history") ?? "[]")).toHaveLength(1);
+    const toggled = togglePinHistoryEntry(
+      [{ ...entry("b", 0), pinned: "false" as unknown as boolean }],
+      "b",
+    );
+    expect(toggled[0].pinned).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("counts the older entry that an unpin deletes, not the toggled entry", () => {
+    const entries = [entry("a", 0), { ...entry("p", 1), pinned: true }, entry("b", 2)];
+    const limits = { maxEntries: 2, maxAgeDays: 0 };
+    expect(countRemovedByToggle(entries, "p", limits, NOW)).toBe(1);
+    expect(togglePinHistoryEntry(entries, "p").filter((item) => item.pinned === true)).toHaveLength(
+      0,
+    );
+    expect(
+      applyRetention(togglePinHistoryEntry(entries, "p"), limits, NOW).map((item) => item.id),
+    ).toEqual(["a", "p"]);
+  });
+
+  it("counts no deleted entry when a pin keeps all entries within the limits", () => {
+    expect(
+      countRemovedByToggle(
+        [entry("a", 0), entry("b", 0)],
+        "b",
+        { maxEntries: 1, maxAgeDays: 0 },
+        NOW,
+      ),
+    ).toBe(0);
+  });
+
+  it("writes the pinned field to the JSON export", () => {
+    const parsed = JSON.parse(
+      buildHistoryExport([{ ...entry("a", 0), pinned: true }, entry("b", 0)], "json"),
+    );
+    expect(parsed.map((record: { pinned: boolean }) => record.pinned)).toEqual([true, false]);
   });
 });
 

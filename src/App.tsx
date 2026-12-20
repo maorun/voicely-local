@@ -228,6 +228,7 @@ export default function App() {
           setStatus("Diktat aus lokalem Verlauf geladen");
         }}
         onRemove={history.removeEntry}
+        onTogglePin={history.togglePin}
         onClearAll={history.clearAll}
         onStatus={setStatus}
       />

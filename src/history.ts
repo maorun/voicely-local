@@ -5,6 +5,8 @@ export type DictationEntry = {
   raw: string;
   language: string;
   durationSeconds?: number;
+  // A pinned entry stays in the history. The retention limits do not remove it and do not count it.
+  pinned?: boolean;
 };
 // maxEntries: highest number of kept entries. maxAgeDays: 0 keeps entries of any age.
 export type HistoryRetention = { maxEntries: number; maxAgeDays: number };
@@ -25,7 +27,7 @@ export function normalizeRetention(value: Partial<HistoryRetention> | undefined)
   };
 }
 
-// Entries are ordered newest first. Remove each entry older than the age limit (an invalid date counts as expired), then keep the newest entries up to the count limit.
+// Entries are ordered newest first. Keep each pinned entry. Remove each other entry older than the age limit (an invalid date counts as expired), then keep the newest other entries up to the count limit. The entry order stays unchanged.
 export function applyRetention(
   entries: DictationEntry[],
   retention: Partial<HistoryRetention> = DEFAULT_RETENTION,
@@ -33,14 +35,13 @@ export function applyRetention(
 ): DictationEntry[] {
   const { maxEntries, maxAgeDays } = normalizeRetention(retention);
   const cutoff = maxAgeDays > 0 ? now - maxAgeDays * DAY_MS : null;
-  const fresh =
-    cutoff === null
-      ? entries
-      : entries.filter((entry) => {
-          const created = Date.parse(entry.createdAt);
-          return created >= cutoff;
-        });
-  return fresh.slice(0, maxEntries);
+  let unpinned = 0;
+  return entries.filter((entry) => {
+    if (entry.pinned === true) return true;
+    if (cutoff !== null && !(Date.parse(entry.createdAt) >= cutoff)) return false;
+    unpinned += 1;
+    return unpinned <= maxEntries;
+  });
 }
 
 // An empty or non-numeric draft field keeps the previous value.
@@ -101,6 +102,21 @@ export function addHistoryEntry(
 export function removeHistoryEntry(entries: DictationEntry[], id: string) {
   return entries.filter((entry) => entry.id !== id);
 }
+// Pin or unpin one entry. The caller saves the result with saveHistory.
+export function togglePinHistoryEntry(entries: DictationEntry[], id: string) {
+  return entries.map((entry) =>
+    entry.id === id ? { ...entry, pinned: entry.pinned !== true } : entry,
+  );
+}
+// Count the entries that the retention deletes after the toggle of one pin. A toggle can delete another entry than the toggled one.
+export function countRemovedByToggle(
+  entries: DictationEntry[],
+  id: string,
+  retention: Partial<HistoryRetention>,
+  now: number = Date.now(),
+): number {
+  return countRemovedByRetention(togglePinHistoryEntry(entries, id), retention, now);
+}
 export function clearHistory() {
   localStorage.removeItem(KEY);
 }
@@ -130,6 +146,7 @@ function exportRecord(entry: DictationEntry) {
     ...(entry.durationSeconds === undefined ? {} : { durationSeconds: entry.durationSeconds }),
     text: entry.text,
     raw: entry.raw,
+    pinned: entry.pinned === true,
   };
 }
 
