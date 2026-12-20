@@ -94,7 +94,8 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
     loaded.autoPasteEnabled = true;
     storage.setItem(AUTOPASTE_MIGRATION_KEY, "applied");
   }
-  if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.textModelIdleMinutes)) loaded.textModelIdleMinutes = 5;
+  if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.textModelIdleMinutes))
+    loaded.textModelIdleMinutes = 5;
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);

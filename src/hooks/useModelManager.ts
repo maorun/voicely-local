@@ -61,7 +61,9 @@ export function useModelManager({
     );
   }, [textModelIdleMinutes]);
   useEffect(() => {
-    const loaded = disposeWhenUnmounted(listen("text-model-loaded", () => setTextModelLoaded(true)));
+    const loaded = disposeWhenUnmounted(
+      listen("text-model-loaded", () => setTextModelLoaded(true)),
+    );
     const unloaded = disposeWhenUnmounted(
       listen("text-model-unloaded", () => setTextModelLoaded(false)),
     );
