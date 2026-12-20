@@ -19,6 +19,8 @@ type LanguageRules = {
   questionWords: string[];
   /** Statement openers that start with a question word. A sentence with one of these phrases keeps its period. */
   statementPhrases: string[];
+  /** Phrases that Whisper invents at a quiet recording end. Removed only as the complete last sentence. */
+  hallucinations: string[];
 };
 
 const germanPunctuation: Array<[RegExp, string]> = [
@@ -124,6 +126,13 @@ const germanRules: LanguageRules = {
     "was ich meine",
     "wo wir gerade dabei sind",
   ],
+  hallucinations: [
+    "vielen dank fürs zuschauen",
+    "danke fürs zuschauen",
+    "untertitel im auftrag des zdf",
+    "untertitel der amara.org-community",
+    "untertitelung des zdf",
+  ],
 };
 
 const englishRules: LanguageRules = {
@@ -163,6 +172,13 @@ const englishRules: LanguageRules = {
     "when in doubt",
     "who knows",
   ],
+  hallucinations: [
+    "thanks for watching",
+    "thank you for watching",
+    "thank you for watching this video",
+    "please subscribe to my channel",
+    "subtitles by the amara.org community",
+  ],
 };
 
 const ruleGroups: Record<string, LanguageRules> = { de: germanRules, en: englishRules };
@@ -197,6 +213,7 @@ export function polishTranscript(
   text = text.replace(rules.enumeration, "\n• ");
   text = normalizeSpacing(text);
   text = finishSentences(text, level === "light" ? null : rules);
+  text = removeTrailingHallucination(text, rules);
   return applyTone(text, tone, rules);
 }
 
@@ -386,6 +403,34 @@ function finishSentences(text: string, rules: LanguageRules | null) {
     return sentences.filter(Boolean).join("\n");
   });
   return paragraphs.filter(Boolean).join("\n\n");
+}
+
+const hallucinationKeys = new Map<LanguageRules, Set<string>>();
+
+const hallucinationKey = (sentence: string) =>
+  sentence
+    .toLowerCase()
+    .replace(/[\s.!?,;:…]+$/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Removes each last sentence that equals a known Whisper hallucination phrase. The same phrase inside a longer
+ * sentence stays, because only a complete sentence matches. `finishSentences` puts each sentence on its own line.
+ */
+function removeTrailingHallucination(text: string, rules: LanguageRules) {
+  let keys = hallucinationKeys.get(rules);
+  if (!keys) {
+    keys = new Set(rules.hallucinations.map(hallucinationKey));
+    hallucinationKeys.set(rules, keys);
+  }
+  // Whisper often repeats the phrase, so remove each matching last sentence.
+  let result = text;
+  for (;;) {
+    const lineStart = result.lastIndexOf("\n") + 1;
+    if (!keys.has(hallucinationKey(result.slice(lineStart)))) return result;
+    result = result.slice(0, lineStart).trim();
+  }
 }
 
 function applyTone(text: string, tone: Tone, rules: LanguageRules) {

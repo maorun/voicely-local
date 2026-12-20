@@ -359,4 +359,56 @@ describe("dictionary rule editor helpers", () => {
     );
     expect(polishTranscript(sample, "neutral", "light", raw)).toBe("Typeless und Rovo Dev.");
   });
+
+  it("removes a known hallucination phrase that ends the transcript", () => {
+    expect(
+      polishTranscript(
+        "Das Treffen ist morgen. Vielen Dank fürs Zuschauen.",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe("Das Treffen ist morgen.");
+    expect(
+      polishTranscript(
+        "The meeting is tomorrow. Thanks for watching!",
+        "neutral",
+        "standard",
+        "",
+        "en",
+      ),
+    ).toBe("The meeting is tomorrow.");
+  });
+
+  it("returns an empty text when the transcript is only a hallucination phrase", () => {
+    expect(polishTranscript("Untertitel im Auftrag des ZDF", "neutral", "standard", "")).toBe("");
+  });
+
+  it("removes a hallucination phrase that Whisper repeats at the end", () => {
+    expect(
+      polishTranscript(
+        "Das Treffen ist morgen. Danke fürs Zuschauen. Vielen Dank fürs Zuschauen.",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe("Das Treffen ist morgen.");
+  });
+
+  it("keeps a hallucination phrase inside a longer sentence", () => {
+    expect(
+      polishTranscript("Ich sage vielen Dank fürs Zuschauen an alle.", "neutral", "light", ""),
+    ).toBe("Ich sage vielen Dank fürs Zuschauen an alle.");
+  });
+
+  it("keeps a hallucination phrase that does not end the transcript", () => {
+    expect(
+      polishTranscript(
+        "Vielen Dank fürs Zuschauen. Das Treffen ist morgen.",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe("Vielen Dank fürs Zuschauen.\nDas Treffen ist morgen.");
+  });
 });
