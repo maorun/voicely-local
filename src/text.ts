@@ -1,3 +1,5 @@
+import { convertGermanNumbers } from "./germanNumbers";
+
 export type Tone = "neutral" | "professional" | "casual";
 export type ProcessingLevel = "light" | "standard" | "strong";
 
@@ -21,6 +23,8 @@ type LanguageRules = {
   statementPhrases: string[];
   /** Phrases that Whisper invents at a quiet recording end. Removed only as the complete last sentence. */
   hallucinations: string[];
+  /** Writes spoken numbers as digits. Runs at the standard and strong level only. */
+  convertNumbers?: (text: string) => string;
 };
 
 const germanPunctuation: Array<[RegExp, string]> = [
@@ -133,6 +137,7 @@ const germanRules: LanguageRules = {
     "untertitel der amara.org-community",
     "untertitelung des zdf",
   ],
+  convertNumbers: convertGermanNumbers,
 };
 
 const englishRules: LanguageRules = {
@@ -210,6 +215,7 @@ export function polishTranscript(
   text = removeDirectRepetitions(text);
   if (level === "strong") text = text.replace(rules.falseStart, "");
   text = applyDictionary(text, dictionary);
+  if (level !== "light" && rules.convertNumbers) text = rules.convertNumbers(text);
   text = text.replace(rules.enumeration, "\n• ");
   text = normalizeSpacing(text);
   text = finishSentences(text, level === "light" ? null : rules);
