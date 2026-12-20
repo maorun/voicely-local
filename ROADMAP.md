@@ -35,15 +35,6 @@ No open entry.
 - **Goal:** Keep the text from before the last completed rewrite in memory. Show an undo button until the next edit, dictation or rewrite. Do not write this text to the history or to `localStorage`.
 - **Acceptance test:** A test runs a rewrite, clicks undo and expects the original text in the editor. A new dictation removes the undo button.
 
-### Write spoken German numbers as digits
-
-- **Rank:** Feature model. Total 30/40 (dictation 8, privacy 9, harmony 7, safety 6). Effort M. Estimate.
-- **Area:** feature, text-cleanup.
-- **Location:** `src/text.ts` (`germanRules`, `polishTranscript`), `src/text.test.ts`.
-- **Problem:** Whisper sometimes writes "dreiundzwanzig Euro" or "zwölf Uhr dreißig". The cleanup keeps the words, and the user must correct them by hand.
-- **Goal:** Convert German number words from 13 to 999 999 into digits at the standard and strong level. Keep the numbers 1 to 12 as words when no unit, time or currency follows. Keep the light level unchanged.
-- **Acceptance test:** Unit tests convert "dreiundzwanzig Euro" to "23 Euro" and "um zwölf Uhr dreißig" to "um 12:30 Uhr". The sentence "Ich habe zwei Fragen" stays unchanged.
-
 ### Detect a lost microphone during a recording
 
 - **Rank:** Feature model. Total 28/40 (dictation 7, privacy 8, harmony 7, safety 6). Effort S. Estimate.
