@@ -13,9 +13,10 @@ use tauri::{
 const TRAY_ID: &str = "voicely-tray";
 const MENU_START: &str = "tray-start";
 const MENU_STOP: &str = "tray-stop";
+const MENU_PASTE_LAST: &str = "tray-paste-last";
 const MENU_OPEN: &str = "tray-open";
 const MENU_QUIT: &str = "tray-quit";
-/// Event that tells the main window to start or stop a dictation. Payload: "start" or "stop".
+/// Event that tells the main window to start or stop a dictation. Payload: "start", "stop" or "paste-last".
 pub const TRAY_ACTION_EVENT: &str = "tray-action";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +47,7 @@ impl TrayState {
 #[derive(Serialize, Clone)]
 struct TrayAction { action: &'static str }
 
-pub struct TrayHandles { tray: TrayIcon<Wry>, start: MenuItem<Wry>, stop: MenuItem<Wry> }
+pub struct TrayHandles { tray: TrayIcon<Wry>, start: MenuItem<Wry>, stop: MenuItem<Wry>, paste_last: MenuItem<Wry> }
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -59,10 +60,12 @@ pub fn show_main_window(app: &AppHandle) {
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let start = MenuItemBuilder::with_id(MENU_START, "Diktat starten").build(app)?;
     let stop = MenuItemBuilder::with_id(MENU_STOP, "Diktat stoppen").enabled(false).build(app)?;
+    // The window enables this entry when the history holds a dictation and Accessibility is granted.
+    let paste_last = MenuItemBuilder::with_id(MENU_PASTE_LAST, "Letztes Diktat einfügen").enabled(false).build(app)?;
     let open = MenuItemBuilder::with_id(MENU_OPEN, "Hauptfenster öffnen").build(app)?;
     // The main window hides on close, so the menu bar must offer a way to quit.
     let quit = MenuItemBuilder::with_id(MENU_QUIT, "Voicely Local beenden").build(app)?;
-    let menu = MenuBuilder::new(app).item(&start).item(&stop).separator().item(&open).separator().item(&quit).build()?;
+    let menu = MenuBuilder::new(app).item(&start).item(&stop).item(&paste_last).separator().item(&open).separator().item(&quit).build()?;
     let state = TrayState::Idle;
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(state.icon_bytes())?)
@@ -73,12 +76,13 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_START => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "start" }); }
             MENU_STOP => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "stop" }); }
+            MENU_PASTE_LAST => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "paste-last" }); }
             MENU_OPEN => show_main_window(app),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
         .build(app)?;
-    app.manage(TrayHandles { tray, start, stop });
+    app.manage(TrayHandles { tray, start, stop, paste_last });
     keep_main_window_alive(app);
     Ok(())
 }
@@ -95,6 +99,12 @@ fn keep_main_window_alive(app: &AppHandle) {
             }
         });
     }
+}
+
+/// Enables the entry "Letztes Diktat einfügen". Only a flag crosses the command boundary, no text.
+pub fn set_paste_last_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let handles = app.try_state::<TrayHandles>().ok_or("Menüleisten-Symbol wurde nicht initialisiert.")?;
+    handles.paste_last.set_enabled(enabled).map_err(|e| e.to_string())
 }
 
 pub fn apply_state(app: &AppHandle, state: TrayState) -> Result<(), String> {

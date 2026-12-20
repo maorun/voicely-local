@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { isTrayAction, trayRoute, trayStateFor } from "./trayState";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClipboardPaster } from "./clipboard";
+import {
+  isTrayAction,
+  pasteLastEnabled,
+  pasteLastEntry,
+  trayRoute,
+  trayStateFor,
+} from "./trayState";
 
 describe("tray state", () => {
   it("returns idle when nothing runs", () => {
@@ -51,5 +58,65 @@ describe("tray state", () => {
   it("ignores the start entry until the engine is ready, but still allows stop", () => {
     expect(trayRoute("start", null, false)).toBe("ignore");
     expect(trayRoute("stop", "dictation", false)).toBe("stop-dictation");
+  });
+
+  it("accepts the paste-last menu action", () => {
+    expect(isTrayAction("paste-last")).toBe(true);
+  });
+
+  it("routes paste-last only while no recording runs", () => {
+    expect(trayRoute("paste-last", null, true)).toBe("paste-last");
+    expect(trayRoute("paste-last", "dictation", true)).toBe("ignore");
+    expect(trayRoute("paste-last", "command", true)).toBe("ignore");
+  });
+
+  it("ignores paste-last while a transcription or rewrite runs", () => {
+    expect(trayRoute("paste-last", null, true, true)).toBe("ignore");
+    expect(trayRoute("paste-last", null, true, false)).toBe("paste-last");
+  });
+});
+
+describe("paste last dictation", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("disables the item for an empty history or a missing Accessibility permission", () => {
+    expect(pasteLastEnabled(0, true)).toBe(false);
+    expect(pasteLastEnabled(1, false)).toBe(false);
+    expect(pasteLastEnabled(0, false)).toBe(false);
+    expect(pasteLastEnabled(1, true)).toBe(true);
+  });
+
+  it("pastes nothing for an empty history", async () => {
+    const paste = vi.fn(async () => undefined);
+    expect(await pasteLastEntry([], paste)).toBe(false);
+    expect(paste).not.toHaveBeenCalled();
+  });
+
+  it("pastes the newest entry and restores the previous clipboard", async () => {
+    const state = { content: "vorher" };
+    const paster = createClipboardPaster({
+      readText: async () => state.content,
+      writeText: async (text) => {
+        state.content = text;
+      },
+      clear: async () => {
+        state.content = "";
+      },
+    });
+    const seen: string[] = [];
+    const pasted = await pasteLastEntry([{ text: "neu" }, { text: "alt" }], (text) =>
+      paster(text, async () => {
+        seen.push(state.content);
+      }),
+    );
+    expect(pasted).toBe(true);
+    expect(seen).toEqual(["neu"]);
+    await vi.runAllTimersAsync();
+    expect(state.content).toBe("vorher");
   });
 });

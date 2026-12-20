@@ -482,6 +482,20 @@ export function useDictation({
     );
     return target;
   }
+  /** Pastes a stored history text again. The text stays in the history and the editor is unchanged. */
+  async function pasteHistoryText(value: string) {
+    try {
+      setStatus("Letztes Diktat wird eingefügt …");
+      const target = await pasteIntoActiveApp(value, false);
+      setStatus(
+        target
+          ? `Letztes Diktat in ${target} eingefügt`
+          : "Letztes Diktat in die aktive App eingefügt",
+      );
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  }
   async function autoPaste() {
     if (!text) return;
     retainCorrection(text);
@@ -561,6 +575,7 @@ export function useDictation({
     toggleRecording,
     copy,
     autoPaste,
+    pasteHistoryText,
     rewrite,
     cancelRewrite,
   };

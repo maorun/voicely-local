@@ -3,7 +3,7 @@
  * text can reach the menu bar through this contract.
  */
 export type TrayState = "idle" | "recording" | "rewriting";
-export type TrayAction = "start" | "stop";
+export type TrayAction = "start" | "stop" | "paste-last";
 export const TRAY_ACTION_EVENT = "tray-action";
 
 /** `commandBusy` is true while a recorded voice command is transcribed or executed. */
@@ -22,10 +22,11 @@ export function trayStateFor({
 }
 
 export function isTrayAction(value: unknown): value is TrayAction {
-  return value === "start" || value === "stop";
+  return value === "start" || value === "stop" || value === "paste-last";
 }
 
-export type TrayRoute = "start-dictation" | "stop-dictation" | "stop-command" | "ignore";
+export type TrayRoute =
+  "start-dictation" | "stop-dictation" | "stop-command" | "paste-last" | "ignore";
 
 /**
  * Picks the code path for a menu entry. A running voice-command recording needs its own stop path.
@@ -35,7 +36,30 @@ export function trayRoute(
   action: TrayAction,
   recordingKind: "dictation" | "command" | null,
   engineReady: boolean,
+  processing = false,
 ): TrayRoute {
+  // Paste-last waits while a recording or a transcription or rewrite runs, so no second paste overlaps.
+  if (action === "paste-last")
+    return recordingKind === null && !processing ? "paste-last" : "ignore";
   if (action === "start") return engineReady ? "start-dictation" : "ignore";
   return recordingKind === "command" ? "stop-command" : "stop-dictation";
+}
+
+/** The menu entry "Letztes Diktat einfügen" needs a history entry and the Accessibility permission. */
+export function pasteLastEnabled(historyCount: number, accessibilityGranted: boolean): boolean {
+  return historyCount > 0 && accessibilityGranted;
+}
+
+/**
+ * Pastes the newest history entry (the list is ordered newest first) through the given paster.
+ * Returns false and pastes nothing when the history is empty or the entry has no text.
+ */
+export async function pasteLastEntry(
+  history: ReadonlyArray<{ text: string }>,
+  paste: (text: string) => Promise<unknown>,
+): Promise<boolean> {
+  const text = history[0]?.text;
+  if (!text) return false;
+  await paste(text);
+  return true;
 }
