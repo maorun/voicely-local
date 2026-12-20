@@ -26,15 +26,6 @@ No open entry.
 
 ## Priority 2
 
-### Remove known Whisper hallucination phrases from the transcript
-
-- **Rank:** Feature model. Total 32/40 (dictation 8, privacy 8, harmony 8, safety 8). Effort S. Estimate.
-- **Area:** feature, text-cleanup, whisper.
-- **Location:** `src/text.ts` (`polishTranscript`, `LanguageRules`), `src/hooks/useDictation.ts`, `src/text.test.ts`.
-- **Problem:** Whisper adds invented phrases to a quiet recording end, for example "Vielen Dank fürs Zuschauen" or "Untertitel im Auftrag des ZDF". The cleanup keeps these phrases, and the app pastes them.
-- **Goal:** Add a list of known hallucination phrases to each language group. Remove a phrase only when it is the complete last sentence of the transcript. Keep the same phrase inside a sentence.
-- **Acceptance test:** A unit test removes "Vielen Dank fürs Zuschauen." from the end of a German transcript. A second test keeps the sentence "Ich sage vielen Dank fürs Zuschauen an alle." unchanged.
-
 ### Run the Vitest suite in the CI workflow
 
 - **Rank:** Feature model. Total 31/40 (dictation 4, privacy 9, harmony 9, safety 9). Effort S. Estimate.

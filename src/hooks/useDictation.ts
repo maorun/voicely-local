@@ -224,6 +224,11 @@ export function useDictation({
       }
       // Learned word replacements apply to every dictation. A failed lookup keeps the text unchanged and shows no error.
       polished = applyLearnedRules(polished, await learnedPromise);
+      // The cleanup removes a transcript that holds only a known hallucination phrase. Write no empty history entry and paste nothing.
+      if (!run.cancelled && !polished.trim()) {
+        setStatus("Keine Sprache erkannt — es wurde nichts eingefügt.");
+        return;
+      }
       // A cancel keeps the previous editor text and writes no history entry, no baseline and no paste.
       if (!run.commit()) return;
       // After the commit the text changes, so a later Escape has nothing left to cancel.

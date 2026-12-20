@@ -7,7 +7,7 @@ A privacy-first, local desktop voice-writing assistant for macOS. Speak naturall
 - **Local transcription:** bundled Whisper Small model; dictated audio is processed on-device.
 - **Local writing assistant:** optional Qwen GGUF models run through a local Metal-accelerated worker.
 - **System-wide dictation:** configurable global shortcut with toggle and push-to-talk modes.
-- **Smart dictation cleanup:** punctuation, filler words, repetitions, spoken self-corrections, and a personal dictionary with a validated table editor and live preview.
+- **Smart dictation cleanup:** punctuation, filler words, repetitions, spoken self-corrections, known Whisper hallucination phrases at the transcript end, and a personal dictionary with a validated table editor and live preview.
 - **Profiles per application:** a local list of profiles. Each profile holds an app name, a tone, a processing level and a language. The app reads the frontmost app when a dictation starts, and applies the matching profile. An app without a profile uses the default settings.
 - **Recognition vocabulary:** the written side of the personal dictionary and approved terms from Hindsight suggestions bias Whisper as a length-limited initial prompt, so names and technical terms come out right. The prompt stays on the device and goes to the worker through stdin. Hindsight terms need your approval first.
 - **Automatic paste:** optionally paste the completed dictation into the active macOS app, or into a target app that you pick from your custom app commands (Settings > Sprachbefehle). The app activates and receives the focus before the paste. A missing target app shows an error and keeps the text in the editor.
