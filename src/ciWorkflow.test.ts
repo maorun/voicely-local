@@ -58,4 +58,29 @@ describe("CI workflow", () => {
     expect(step?.text).not.toMatch(/^\s+continue-on-error:/m);
     expect(step?.text).not.toMatch(/^\s+if:/m);
   });
+
+  it("runs the Rust library tests once, without a worker feature", () => {
+    const rustTests = commands.filter((command) => command?.startsWith("cargo test"));
+    expect(rustTests).toEqual(["cargo test --manifest-path src-tauri/Cargo.toml --lib"]);
+  });
+
+  it("names cargo test only in the one Rust test step, also for block scalars", () => {
+    expect(workflow.match(/cargo test/g)).toHaveLength(1);
+  });
+
+  it("runs the Rust tests after the worker build and the native check", () => {
+    const workers = commands.indexOf("npm run prepare:workers");
+    const check = commands.indexOf("cargo check --manifest-path src-tauri/Cargo.toml");
+    const test = commands.indexOf("cargo test --manifest-path src-tauri/Cargo.toml --lib");
+    expect(workers).toBeGreaterThanOrEqual(0);
+    expect(check).toBeGreaterThan(workers);
+    expect(test).toBeGreaterThan(check);
+  });
+
+  it("lets a failing Rust test fail the job", () => {
+    const step = steps.find((candidate) => candidate.run?.startsWith("cargo test"));
+    expect(step).toBeDefined();
+    expect(step?.text).not.toMatch(/^\s+continue-on-error:/m);
+    expect(step?.text).not.toMatch(/^\s+if:/m);
+  });
 });

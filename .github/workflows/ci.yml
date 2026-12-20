@@ -81,5 +81,10 @@ jobs:
       - name: Check native main application
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
+      # The library tests need no worker feature. The log of this step holds
+      # the Rust test count in the line "test result: ok. N passed".
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       - name: Check whitespace errors
         run: git diff --check
