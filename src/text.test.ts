@@ -223,7 +223,7 @@ describe("polishTranscript", () => {
   });
 
   it("keeps the period for each listed statement phrase of each language", () => {
-    for (const language of ["de", "en"]) {
+    for (const language of ["de", "en", "fr", "es"]) {
       const rules = rulesForLanguage(language);
       for (const phrase of rules.statementPhrases) {
         expect(rules.questionWords).toContain(phrase.split(" ")[0]);
@@ -248,6 +248,156 @@ describe("polishTranscript", () => {
     expect(
       polishTranscript("erstens wie geht das zweitens warum", "neutral", "standard", "", "de"),
     ).toBe("• wie geht das\n• warum");
+  });
+});
+
+describe("French and Spanish rules", () => {
+  it("writes French spoken punctuation and question marks", () => {
+    expect(
+      polishTranscript("bonjour virgule ça va point d'interrogation", "neutral", "light", "", "fr"),
+    ).toBe("Bonjour, ça va?");
+    expect(polishTranscript("oui point-virgule non", "neutral", "light", "", "fr")).toBe(
+      "Oui; non.",
+    );
+  });
+
+  it("writes Spanish spoken punctuation", () => {
+    expect(polishTranscript("hola coma qué tal", "neutral", "light", "", "es")).toBe(
+      "Hola, qué tal.",
+    );
+    expect(polishTranscript("sí punto y coma no", "neutral", "light", "", "es-ES")).toBe("Sí; no.");
+  });
+
+  it("removes French and Spanish fillers and keeps the German filler", () => {
+    expect(polishTranscript("euh je viens", "neutral", "standard", "", "fr")).toBe("Je viens.");
+    expect(polishTranscript("eh vamos", "neutral", "standard", "", "es")).toBe("Vamos.");
+    expect(polishTranscript("je viens halt demain", "neutral", "standard", "", "fr")).toBe(
+      "Je viens halt demain.",
+    );
+  });
+
+  it("ends a French and Spanish question with a question mark", () => {
+    expect(polishTranscript("comment vas-tu", "neutral", "standard", "", "fr")).toBe(
+      "Comment vas-tu?",
+    );
+    expect(polishTranscript("cómo estás", "neutral", "standard", "", "es")).toBe("Cómo estás?");
+  });
+
+  it("keeps French and Spanish words that carry meaning", () => {
+    expect(polishTranscript("tu vois la maison", "neutral", "strong", "", "fr")).toBe(
+      "Tu vois la maison.",
+    );
+    expect(polishTranscript("bueno es un nombre", "neutral", "strong", "", "es")).toBe(
+      "Bueno es un nombre.",
+    );
+  });
+
+  it("keeps the period for Spanish and French exclamation openers", () => {
+    expect(polishTranscript("qué bien", "neutral", "standard", "", "es")).toBe("Qué bien.");
+    expect(polishTranscript("quel dommage", "neutral", "standard", "", "fr")).toBe("Quel dommage.");
+  });
+
+  it("applies French and Spanish tone, false start, enumeration and hallucination rules", () => {
+    expect(polishTranscript("salut", "professional", "light", "", "fr")).toBe("Bonjour.");
+    expect(polishTranscript("hola", "professional", "light", "", "es")).toBe("Buenos días.");
+    expect(polishTranscript("non, on commence", "neutral", "strong", "", "fr")).toBe(
+      "On commence.",
+    );
+    expect(polishTranscript("corrección, empezamos", "neutral", "strong", "", "es")).toBe(
+      "Empezamos.",
+    );
+    expect(
+      polishTranscript("premièrement pommes deuxièmement poires", "neutral", "standard", "", "fr"),
+    ).toBe("• pommes\n• poires");
+    expect(polishTranscript("hola gracias por ver el vídeo", "neutral", "standard", "", "es")).toBe(
+      "Hola gracias por ver el vídeo.",
+    );
+    expect(
+      polishTranscript("hola. gracias por ver el vídeo", "neutral", "standard", "", "es"),
+    ).toBe("Hola.");
+  });
+
+  it("writes the remaining French and Spanish punctuation words", () => {
+    expect(polishTranscript("ça va point d’interrogation", "neutral", "light", "", "fr")).toBe(
+      "Ça va?",
+    );
+    expect(polishTranscript("bonjour à la ligne merci", "neutral", "light", "", "fr")).toBe(
+      "Bonjour.\nMerci.",
+    );
+    expect(polishTranscript("hola punto y aparte adiós", "neutral", "light", "", "es")).toBe(
+      "Hola.\n\nAdiós.",
+    );
+    expect(
+      polishTranscript("cómo estás signo de interrogación", "neutral", "light", "", "es"),
+    ).toBe("Cómo estás?");
+  });
+
+  it("removes a French hallucination phrase with a typographic apostrophe", () => {
+    expect(
+      polishTranscript(
+        "bonjour. merci d’avoir regardé cette vidéo",
+        "neutral",
+        "standard",
+        "",
+        "fr",
+      ),
+    ).toBe("Bonjour.");
+  });
+
+  it("keeps the name Ben in French text", () => {
+    expect(polishTranscript("ben arrive demain", "neutral", "standard", "", "fr")).toBe(
+      "Ben arrive demain.",
+    );
+  });
+
+  it("removes the strong-only French and Spanish fillers at the strong level only", () => {
+    expect(polishTranscript("je pars du coup demain", "neutral", "standard", "", "fr")).toBe(
+      "Je pars du coup demain.",
+    );
+    expect(polishTranscript("je pars du coup demain", "neutral", "strong", "", "fr")).toBe(
+      "Je pars demain.",
+    );
+    expect(polishTranscript("vamos pues mañana", "neutral", "standard", "", "es")).toBe(
+      "Vamos pues mañana.",
+    );
+    expect(polishTranscript("vamos pues mañana", "neutral", "strong", "", "es")).toBe(
+      "Vamos mañana.",
+    );
+  });
+
+  it("writes one Spanish thanks phrase without doubling a modifier", () => {
+    expect(polishTranscript("muchísimas gracias", "professional", "light", "", "es")).toBe(
+      "Muchas gracias.",
+    );
+    expect(polishTranscript("gracias", "professional", "light", "", "es")).toBe("Muchas gracias.");
+    expect(polishTranscript("muchas gracias", "professional", "light", "", "es")).toBe(
+      "Muchas gracias.",
+    );
+  });
+
+  it("capitalizes a sentence that starts with an accented letter", () => {
+    expect(polishTranscript("élan total", "neutral", "light", "", "fr")).toBe("Élan total.");
+  });
+
+  it("keeps the German rules for an empty or auto language code", () => {
+    expect(polishTranscript("eins komma zwei halt", "neutral", "standard", "", "")).toBe(
+      "Eins, zwei.",
+    );
+    expect(rulesForLanguage("auto")).toBe(rulesForLanguage("de"));
+  });
+
+  it("gives the plain rules to a code that matches an object property name", () => {
+    expect(rulesForLanguage("constructor")).toBe(rulesForLanguage("it"));
+    expect(polishTranscript("hallo komma", "neutral", "light", "", "toString")).toBe(
+      "Hallo komma.",
+    );
+  });
+
+  it("applies only the whitespace cleanup for a language without rules", () => {
+    expect(polishTranscript("ciao  komma halt wie spät", "neutral", "strong", "", "it")).toBe(
+      "Ciao komma halt wie spät.",
+    );
+    expect(rulesForLanguage("it").fillers).toEqual([]);
   });
 });
 
