@@ -57,6 +57,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Run frontend tests
+        run: npm test
+
       - name: Restore verified Whisper Small model
         uses: actions/cache@v6.1.0
         with:
