@@ -73,15 +73,6 @@ No open entry.
 - **Goal:** Show a live level meter and the selected input device after the permission step. Show a hint when the level stays below the speech threshold for 5 seconds. Stop the stream when the step ends.
 - **Acceptance test:** A test with a fake capture shows the meter and the hint for a silent stream. Leaving the step stops each track of the stream.
 
-### Follow the macOS dark appearance
-
-- **Rank:** Feature model. Total 25/40 (dictation 2, privacy 9, harmony 6, safety 8). Effort S. Estimate.
-- **Area:** ui, overlay.
-- **Location:** `src/styles.css`, `src/DictationOverlay.tsx`.
-- **Problem:** `styles.css` has no `prefers-color-scheme` rule. In the macOS dark appearance, the main window and the overlay stay bright.
-- **Goal:** Move the colors into CSS custom properties, and add a dark set under `prefers-color-scheme: dark`. Keep a contrast ratio of 4.5:1 for text.
-- **Acceptance test:** With the dark appearance, the main window and the overlay use the dark set. A contrast check of the text colors against the backgrounds gives 4.5:1 or more.
-
 ### Set the idle time of the text model worker
 
 - **Rank:** Feature model. Total 24/40 (dictation 4, privacy 7, harmony 7, safety 6). Effort S. Estimate.
