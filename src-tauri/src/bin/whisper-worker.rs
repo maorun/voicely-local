@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::{env, fs, io::{self, IsTerminal, Read}, time::Instant};
+use std::{env, fs, io::{self, IsTerminal, Read}, process::Command, time::Instant};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 #[derive(Serialize)]
@@ -35,6 +35,31 @@ fn initial_prompt(reader: impl Read) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Thread count when the performance core count is unknown.
+const DEFAULT_THREADS: i32 = 4;
+const MIN_THREADS: u32 = 2;
+const MAX_THREADS: u32 = 8;
+
+/// Maps the performance core count to the Whisper thread count: 2 to 8, and 4 when the value is missing or zero.
+fn threads_for(performance_cores: Option<u32>) -> i32 {
+    match performance_cores {
+        Some(cores) if cores > 0 => cores.clamp(MIN_THREADS, MAX_THREADS) as i32,
+        _ => DEFAULT_THREADS,
+    }
+}
+
+/// Reads the performance core count with `sysctl hw.perflevel0.physicalcpu`. Intel Macs and failures return `None`.
+fn performance_cores() -> Option<u32> {
+    let output = Command::new("/usr/sbin/sysctl").args(["-n", "hw.perflevel0.physicalcpu"]).output().ok()?;
+    if !output.status.success() { return None; }
+    parse_performance_cores(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Parses the `sysctl -n` output. Empty, negative or non-numeric text means an unknown core count.
+fn parse_performance_cores(text: &str) -> Option<u32> { text.trim().parse().ok() }
+
+fn whisper_threads() -> i32 { threads_for(performance_cores()) }
+
 /// Fixed synthetic sample (5 s, 16 kHz): a quiet tone plus deterministic noise. It contains no speech and no user audio.
 fn benchmark_samples() -> Vec<f32> {
     let mut seed = 0x2545_F491_u32;
@@ -47,15 +72,16 @@ fn benchmark_samples() -> Vec<f32> {
 
 /// Benchmark mode: load the model and decode the fixed sample. The output holds timings only, never recognized text.
 fn benchmark(model: &str) -> Result<(), String> {
+    let threads = whisper_threads();
     let load_start = Instant::now();
     let context = WhisperContext::new_with_params(model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
     let mut state = context.create_state().map_err(|e| e.to_string())?;
     let load_ms = load_start.elapsed().as_millis() as u64;
-    let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 }); parameters.set_n_threads(4); parameters.set_translate(false); parameters.set_temperature(0.0); parameters.set_suppress_blank(true); parameters.set_suppress_nst(true); parameters.set_language(None); parameters.set_detect_language(true);
+    let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 }); parameters.set_n_threads(threads); parameters.set_translate(false); parameters.set_temperature(0.0); parameters.set_suppress_blank(true); parameters.set_suppress_nst(true); parameters.set_language(None); parameters.set_detect_language(true);
     let run_start = Instant::now();
     state.full(parameters, &benchmark_samples()).map_err(|e| format!("Benchmark der Transkription fehlgeschlagen: {e}"))?;
     let run_ms = run_start.elapsed().as_millis() as u64;
-    print!("{}", serde_json::json!({ "loadMs": load_ms, "runMs": run_ms })); Ok(())
+    print!("{}", serde_json::json!({ "loadMs": load_ms, "runMs": run_ms, "threads": threads })); Ok(())
 }
 
 fn main() -> Result<(), String> {
@@ -69,7 +95,7 @@ fn main() -> Result<(), String> {
     let audio = fs::read(input).map_err(|e| format!("Audio konnte nicht gelesen werden: {e}"))?;
     let context = WhisperContext::new_with_params(&model, WhisperContextParameters::default()).map_err(|e| e.to_string())?;
     let mut state = context.create_state().map_err(|e| e.to_string())?;
-    let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 }); parameters.set_n_threads(4); parameters.set_translate(false); parameters.set_temperature(0.0); parameters.set_suppress_blank(true); parameters.set_suppress_nst(true);
+    let mut parameters = FullParams::new(SamplingStrategy::Greedy { best_of: 1 }); parameters.set_n_threads(whisper_threads()); parameters.set_translate(false); parameters.set_temperature(0.0); parameters.set_suppress_blank(true); parameters.set_suppress_nst(true);
     if language == "auto" {
         parameters.set_language(None);
         parameters.set_detect_language(true);
@@ -98,7 +124,23 @@ fn main() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{initial_prompt, MAX_PROMPT_BYTES};
+    use super::{initial_prompt, parse_performance_cores, threads_for, MAX_PROMPT_BYTES};
+
+    #[test]
+    fn the_thread_count_follows_the_performance_cores_inside_2_to_8() {
+        assert_eq!(threads_for(None), 4);
+        assert_eq!(threads_for(Some(0)), 4);
+        assert_eq!(threads_for(Some(1)), 2);
+        assert_eq!(threads_for(Some(6)), 6);
+        assert_eq!(threads_for(Some(12)), 8);
+    }
+
+    #[test]
+    fn garbled_sysctl_output_gives_an_unknown_core_count() {
+        assert_eq!(parse_performance_cores("12\n"), Some(12));
+        for text in ["", "\n", "abc", "-4", "4 cores"] { assert_eq!(parse_performance_cores(text), None, "{text:?}"); }
+        assert_eq!(threads_for(parse_performance_cores("")), 4);
+    }
 
     #[test]
     fn the_worker_reads_the_vocabulary_prompt_from_stdin() {

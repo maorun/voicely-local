@@ -3,6 +3,7 @@ export interface WhisperBenchmark {
   model: string;
   loadMs: number;
   runMs: number;
+  threads: number;
   totalMs: number;
 }
 export interface LlmBenchmark {
@@ -28,7 +29,7 @@ export function formatDuration(ms: number): string {
 export function benchmarkLines(report: BenchmarkReport): string[] {
   const { whisper, llm } = report;
   return [
-    `Whisper (${whisper.model}): Laden ${formatDuration(whisper.loadMs)}, Erkennung ${formatDuration(whisper.runMs)}, gesamt ${formatDuration(whisper.totalMs)}`,
+    `Whisper (${whisper.model}, ${whisper.threads} Threads): Laden ${formatDuration(whisper.loadMs)}, Erkennung ${formatDuration(whisper.runMs)}, gesamt ${formatDuration(whisper.totalMs)}`,
     llm
       ? `Schreibmodell (${llm.model}): Laden ${formatDuration(llm.loadMs)}, ${llm.tokensPerSecond.toFixed(1)} Token/s (${llm.tokens} Token in ${formatDuration(llm.generateMs)}), gesamt ${formatDuration(llm.totalMs)}`
       : report.llmError

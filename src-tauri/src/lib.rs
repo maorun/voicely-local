@@ -692,7 +692,7 @@ const BENCHMARK_PROMPT: &str = "<|im_start|>system\nYou are a local writing assi
 const BENCHMARK_MAX_TOKENS: u32 = 64;
 const BENCHMARK_WHISPER_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Serialize, Clone, Debug, PartialEq)] #[serde(rename_all = "camelCase")]
-struct WhisperBenchmark { model: String, load_ms: u64, run_ms: u64, total_ms: u64 }
+struct WhisperBenchmark { model: String, load_ms: u64, run_ms: u64, threads: u64, total_ms: u64 }
 #[derive(Serialize, Clone, Debug, PartialEq)] #[serde(rename_all = "camelCase")]
 struct LlmBenchmark { model: String, load_ms: u64, generate_ms: u64, tokens: u32, tokens_per_second: f64, total_ms: u64 }
 #[derive(Serialize, Clone, Debug, PartialEq)] #[serde(rename_all = "camelCase")]
@@ -705,7 +705,7 @@ fn benchmark_log_line(report: &BenchmarkReport) -> String {
         None if report.llm_error.is_some() => "llm=failed".into(),
         None => "llm=none".into(),
     };
-    format!("[benchmark] whisper={} load_ms={} run_ms={} total_ms={} | {} | total_ms={}", report.whisper.model, report.whisper.load_ms, report.whisper.run_ms, report.whisper.total_ms, llm, report.total_ms)
+    format!("[benchmark] whisper={} threads={} load_ms={} run_ms={} total_ms={} | {} | total_ms={}", report.whisper.model, report.whisper.threads, report.whisper.load_ms, report.whisper.run_ms, report.whisper.total_ms, llm, report.total_ms)
 }
 fn benchmark_whisper(app: &AppHandle) -> Result<WhisperBenchmark, String> {
     let model_path = active_whisper_model_path(app)?;
@@ -727,9 +727,13 @@ fn benchmark_whisper(app: &AppHandle) -> Result<WhisperBenchmark, String> {
     let (stdout, stderr) = (stdout_reader.join().unwrap_or_default(), stderr_reader.join().unwrap_or_default());
     let total_ms = started.elapsed().as_millis() as u64;
     if !status.success() { return Err(format!("Whisper-Benchmark fehlgeschlagen: {}", String::from_utf8_lossy(&stderr).trim())); }
-    let value: serde_json::Value = serde_json::from_slice(&stdout).map_err(|_| "Whisper-Benchmark lieferte keine gültige Messung.".to_string())?;
+    parse_whisper_benchmark(model, &stdout, total_ms)
+}
+/// Reads the worker measurement. A missing or non-numeric field, for example `threads` from an old worker, is an error.
+fn parse_whisper_benchmark(model: String, stdout: &[u8], total_ms: u64) -> Result<WhisperBenchmark, String> {
+    let value: serde_json::Value = serde_json::from_slice(stdout).map_err(|_| "Whisper-Benchmark lieferte keine gültige Messung.".to_string())?;
     let field = |name: &str| value.get(name).and_then(|v| v.as_u64()).ok_or_else(|| "Whisper-Benchmark lieferte keine gültige Messung.".to_string());
-    Ok(WhisperBenchmark { model, load_ms: field("loadMs")?, run_ms: field("runMs")?, total_ms })
+    Ok(WhisperBenchmark { model, load_ms: field("loadMs")?, run_ms: field("runMs")?, threads: field("threads")?, total_ms })
 }
 fn benchmark_llm(app: &AppHandle, workers: &LlmWorkerState, model_path: PathBuf) -> Result<LlmBenchmark, String> {
     let busy = workers.pending.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.len() + workers.preparing.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.")?.len();
@@ -1365,16 +1369,25 @@ mod tests {
     #[test]
     fn benchmark_log_line_holds_timings_only_and_omits_the_fixed_sample_words() {
         let report = BenchmarkReport {
-            whisper: WhisperBenchmark { model: "ggml-small.bin".into(), load_ms: 800, run_ms: 1200, total_ms: 2100 },
+            whisper: WhisperBenchmark { model: "ggml-small.bin".into(), load_ms: 800, run_ms: 1200, threads: 8, total_ms: 2100 },
             llm: Some(LlmBenchmark { model: "qwen3.gguf".into(), load_ms: 3000, generate_ms: 2000, tokens: 40, tokens_per_second: tokens_per_second(40, 2000), total_ms: 5000 }),
             llm_error: None,
             total_ms: 7200,
         };
         let line = benchmark_log_line(&report);
-        assert_eq!(line, "[benchmark] whisper=ggml-small.bin load_ms=800 run_ms=1200 total_ms=2100 | llm=qwen3.gguf load_ms=3000 generate_ms=2000 tokens=40 tokens_per_s=20.0 total_ms=5000 | total_ms=7200");
+        assert_eq!(line, "[benchmark] whisper=ggml-small.bin threads=8 load_ms=800 run_ms=1200 total_ms=2100 | llm=qwen3.gguf load_ms=3000 generate_ms=2000 tokens=40 tokens_per_s=20.0 total_ms=5000 | total_ms=7200");
         // No word of the fixed sample may reach the log.
         for word in ["quick", "brown", "fox", "lazy", "river", "professional", "Rewrite"] { assert!(!line.contains(word), "{word}"); }
         assert!(!benchmark_log_line(&BenchmarkReport { llm: None, ..report.clone() }).contains("llm=qwen3"));
+    }
+
+    #[test]
+    fn whisper_benchmark_output_needs_a_numeric_thread_count() {
+        let ok = parse_whisper_benchmark("m".into(), br#"{"loadMs":1,"runMs":2,"threads":8}"#, 3).expect("valid");
+        assert_eq!((ok.load_ms, ok.run_ms, ok.threads, ok.total_ms), (1, 2, 8, 3));
+        for bad in [&br#"{"loadMs":1,"runMs":2}"#[..], br#"{"loadMs":1,"runMs":2,"threads":"8"}"#, b"nope"] {
+            assert!(parse_whisper_benchmark("m".into(), bad, 3).is_err());
+        }
     }
 
     #[test]
@@ -1388,9 +1401,9 @@ mod tests {
 
     #[test]
     fn failed_llm_stage_keeps_the_whisper_result_and_logs_no_error_text() {
-        let report = BenchmarkReport { whisper: WhisperBenchmark { model: "w.bin".into(), load_ms: 1, run_ms: 2, total_ms: 3 }, llm: None, llm_error: Some("Pfad /Users/x/geheim.gguf fehlt".into()), total_ms: 4 };
+        let report = BenchmarkReport { whisper: WhisperBenchmark { model: "w.bin".into(), load_ms: 1, run_ms: 2, threads: 4, total_ms: 3 }, llm: None, llm_error: Some("Pfad /Users/x/geheim.gguf fehlt".into()), total_ms: 4 };
         let line = benchmark_log_line(&report);
-        assert_eq!(line, "[benchmark] whisper=w.bin load_ms=1 run_ms=2 total_ms=3 | llm=failed | total_ms=4");
+        assert_eq!(line, "[benchmark] whisper=w.bin threads=4 load_ms=1 run_ms=2 total_ms=3 | llm=failed | total_ms=4");
         assert_eq!(serde_json::to_value(&report).expect("json")["llmError"], "Pfad /Users/x/geheim.gguf fehlt");
     }
 
@@ -1404,9 +1417,9 @@ mod tests {
 
     #[test]
     fn benchmark_report_serializes_a_duration_for_each_stage() {
-        let report = BenchmarkReport { whisper: WhisperBenchmark { model: "m".into(), load_ms: 1, run_ms: 2, total_ms: 3 }, llm: Some(LlmBenchmark { model: "l".into(), load_ms: 4, generate_ms: 5, tokens: 6, tokens_per_second: 1200.0, total_ms: 9 }), llm_error: None, total_ms: 12 };
+        let report = BenchmarkReport { whisper: WhisperBenchmark { model: "m".into(), load_ms: 1, run_ms: 2, threads: 4, total_ms: 3 }, llm: Some(LlmBenchmark { model: "l".into(), load_ms: 4, generate_ms: 5, tokens: 6, tokens_per_second: 1200.0, total_ms: 9 }), llm_error: None, total_ms: 12 };
         let json = serde_json::to_value(&report).expect("json");
-        assert_eq!(json["whisper"]["loadMs"], 1); assert_eq!(json["whisper"]["runMs"], 2); assert_eq!(json["whisper"]["totalMs"], 3);
+        assert_eq!(json["whisper"]["loadMs"], 1); assert_eq!(json["whisper"]["runMs"], 2); assert_eq!(json["whisper"]["threads"], 4); assert_eq!(json["whisper"]["totalMs"], 3);
         assert_eq!(json["llm"]["loadMs"], 4); assert_eq!(json["llm"]["tokensPerSecond"], 1200.0); assert_eq!(json["llm"]["totalMs"], 9); assert_eq!(json["totalMs"], 12);
     }
 
