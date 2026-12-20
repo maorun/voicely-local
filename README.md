@@ -71,6 +71,7 @@ Useful checks:
 ```bash
 npm run build
 cargo check --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --lib
 cargo check --manifest-path src-tauri/Cargo.toml --features whisper-worker --bin whisper-worker
 cargo check --manifest-path src-tauri/Cargo.toml --features llm-worker --bin llm-worker
 git diff --check
@@ -133,7 +134,7 @@ Whisper and llama.cpp run in isolated workers to avoid duplicate `ggml` symbol c
 
 ## CI
 
-GitHub Actions runs on macOS for pushes to `master` and pull requests. It caches npm, Cargo build artifacts, and the verified Whisper Small model, then runs the Vitest suite, the format check, the frontend build, the native worker checks and the whitespace check.
+GitHub Actions runs on macOS for pushes to `master` and pull requests. It caches npm, Cargo build artifacts, and the verified Whisper Small model, then runs the Vitest suite, the format check, the frontend build, the native worker checks, the Rust unit tests and the whitespace check. The log of the Rust test step reports the test count.
 
 ## License and model notices
 

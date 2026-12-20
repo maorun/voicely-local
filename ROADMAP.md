@@ -53,15 +53,6 @@ No open entry.
 - **Goal:** Listen for the `ended` event of the audio track. Stop the recording, transcribe the audio from before the loss and show the message "Mikrofon getrennt".
 - **Acceptance test:** A unit test with a fake track fires `ended` during a recording. The test expects a finished recording with the earlier samples and the error state.
 
-### Run the Rust unit tests in the CI workflow
-
-- **Rank:** Feature model. Total 28/40 (dictation 3, privacy 9, harmony 8, safety 8). Effort S. Estimate.
-- **Area:** ci, tech-debt.
-- **Location:** `.github/workflows/ci.yml`, `src-tauri/src/lib.rs`, `src-tauri/src/correction_memory.rs`, `src-tauri/src/tray.rs`.
-- **Problem:** The Rust modules have `mod tests` blocks, but CI runs only `cargo check`. A broken download, export or correction-memory test does not fail a pull request.
-- **Goal:** Add a step that runs `cargo test --manifest-path src-tauri/Cargo.toml --lib`. Reuse the restored Cargo cache and keep the worker features out of this step.
-- **Acceptance test:** A pull request with a failing assertion in `release_check.rs` makes the CI job fail. The master run reports the Rust test count.
-
 ### Insert a dictation at the editor cursor
 
 - **Rank:** Feature model. Total 26/40 (dictation 6, privacy 9, harmony 6, safety 5). Effort S. Estimate.
