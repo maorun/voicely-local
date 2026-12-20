@@ -62,15 +62,6 @@ No open entry.
 - **Goal:** Add a step that runs `cargo test --manifest-path src-tauri/Cargo.toml --lib`. Reuse the restored Cargo cache and keep the worker features out of this step.
 - **Acceptance test:** A pull request with a failing assertion in `release_check.rs` makes the CI job fail. The master run reports the Rust test count.
 
-### Use the available performance cores for Whisper
-
-- **Rank:** Feature model. Total 27/40 (dictation 6, privacy 9, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** whisper, worker.
-- **Location:** `src-tauri/src/bin/whisper-worker.rs` (`set_n_threads`), `src-tauri/src/lib.rs` (`benchmark_whisper`).
-- **Problem:** The worker always uses 4 threads. A Mac with 8 or more performance cores transcribes slower than necessary, and the Whisper Medium model feels slow.
-- **Goal:** Read the performance core count with `sysctl hw.perflevel0.physicalcpu`, and use it with a minimum of 2 and a maximum of 8. Fall back to 4 when the value is missing. Show the thread count in the model benchmark.
-- **Acceptance test:** A unit test of the thread function returns 4 for a missing value, 2 for 1 core and 8 for 12 cores. The benchmark log line holds the thread count.
-
 ### Insert a dictation at the editor cursor
 
 - **Rank:** Feature model. Total 26/40 (dictation 6, privacy 9, harmony 6, safety 5). Effort S. Estimate.
