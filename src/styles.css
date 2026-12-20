@@ -776,7 +776,8 @@ button:disabled {
   padding: 42px;
   border: 1px solid var(--border-strong);
   border-radius: 22px;
-  background: radial-gradient(circle at 88% 8%, var(--bg-glow-strong) 0, transparent 35%), var(--surface-card);
+  background:
+    radial-gradient(circle at 88% 8%, var(--bg-glow-strong) 0, transparent 35%), var(--surface-card);
   box-shadow: 0 30px 100px var(--shadow-onboarding);
 }
 .onboarding-progress {

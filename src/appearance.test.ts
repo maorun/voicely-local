@@ -18,7 +18,8 @@ function block(text: string, open: number): { body: string; end: number } {
 
 function readPalette(body: string): Palette {
   const palette: Palette = {};
-  for (const match of body.matchAll(/--([a-z-]+):\s*([^;]+);/g)) palette[match[1]] = match[2].trim();
+  for (const match of body.matchAll(/--([a-z-]+):\s*([^;]+);/g))
+    palette[match[1]] = match[2].trim();
   return palette;
 }
 
@@ -39,7 +40,11 @@ function channels(value: string): [number, number, number] {
   if (rgba) return [Number(rgba[1]), Number(rgba[2]), Number(rgba[3])];
   const hex = value.replace("#", "");
   const full = hex.length <= 4 ? [...hex].map((digit) => digit + digit).join("") : hex;
-  return [0, 2, 4].map((offset) => parseInt(full.slice(offset, offset + 2), 16)) as [number, number, number];
+  return [0, 2, 4].map((offset) => parseInt(full.slice(offset, offset + 2), 16)) as [
+    number,
+    number,
+    number,
+  ];
 }
 
 function luminance(value: string): number {
@@ -55,7 +60,15 @@ function contrast(foreground: string, background: string): number {
   return (high + 0.05) / (low + 0.05);
 }
 
-const pageSurfaces = ["bg", "surface-card", "surface-sunken", "surface-field", "surface-item", "well", "overlay-bg"];
+const pageSurfaces = [
+  "bg",
+  "surface-card",
+  "surface-sunken",
+  "surface-field",
+  "surface-item",
+  "well",
+  "overlay-bg",
+];
 const pageText = ["text", "text-body", "text-soft", "muted", "subtle", "accent-text"];
 /** Each pair is a text color that the stylesheet draws on the background. */
 const pairs: Array<[string, string]> = [
@@ -93,7 +106,9 @@ describe("color palettes", () => {
   });
 
   it("keeps color literals out of the rules", () => {
-    const literals = rules.match(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])(?:white|black)(?![\w-])/g);
+    const literals = rules.match(
+      /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])(?:white|black)(?![\w-])/g,
+    );
     expect(literals).toBeNull();
   });
 
