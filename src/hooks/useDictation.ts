@@ -9,7 +9,14 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { openCapture, PRE_ROLL_SAMPLES, recordWav, type Capture, type Recording } from "../audio";
+import {
+  microphoneLostStatus,
+  openCapture,
+  PRE_ROLL_SAMPLES,
+  recordWav,
+  type Capture,
+  type Recording,
+} from "../audio";
 import { applyProfile, lookupProfile, type AppProfile } from "../appProfiles";
 import { createClipboardPaster } from "../clipboard";
 import { createCuePlayer, preRollStreamWanted, selectPreRoll, webAudioTone } from "../cues";
@@ -131,14 +138,16 @@ export function useDictation({
     const run = new DictationRun((command, requestId) => invoke(command, { requestId }));
     dictationRunRef.current = run;
     retainCorrection(textRef.current);
+    let microphoneLost = false;
     // Keep the overlay on screen and switch it to the processing phase: the main window is
     // usually in the background, so the overlay is the only visible proof that local work runs.
     try {
       setBusy(true);
       emitDictationPhase("processing");
       setStatus("Wird vollständig lokal transkribiert …");
-      const { wavBase64, sampleCount, recordedSampleCount, speechDetected } =
-        await recorder.finish();
+      const result = await recorder.finish();
+      const { wavBase64, sampleCount, recordedSampleCount, speechDetected } = result;
+      microphoneLost = result.microphoneLost;
       if (run.cancelled) return;
       // The capture is closed now, so the stop tone never lands in the recording.
       void playCue("stop");
@@ -277,12 +286,16 @@ export function useDictation({
       );
     } finally {
       if (run.cancelled) setStatus("Diktat abgebrochen — der Text bleibt unverändert");
+      else if (microphoneLost) setStatus((current) => microphoneLostStatus(current));
       if (dictationRunRef.current === run) dictationRunRef.current = null;
       setBusy(false);
       void invoke("hide_dictation_overlay");
       emitDictationPhase("idle");
     }
   }, [settings, systemStatus, activeMemory]);
+  // The lost-microphone callback outlives one render, so it calls the newest `stop` through a ref.
+  const stopLatestRef = useRef(stop);
+  stopLatestRef.current = stop;
   const cancelRecording = useCallback(async () => {
     const recorder = stopRef.current;
     if (!recorder || recordingKindRef.current !== "dictation") return;
@@ -387,6 +400,13 @@ export function useDictation({
         settings.microphoneId,
         settings.audioProcessing,
         preRoll,
+        // An unplugged microphone ends the recording. The audio from before the loss is still transcribed.
+        () => {
+          // A track that ended before the start fires this inside `begin`, before `stopRef` exists: `stop` then sets `pendingStopRef`.
+          // `stop` writes the processing status, and its `finally` block adds the "Mikrofon getrennt" prefix.
+          if (recordingKindRef.current !== "dictation") return;
+          void stopLatestRef.current();
+        },
       );
       if (pendingStopRef.current === "dictation") {
         pendingStopRef.current = null;

@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildRecording,
   containsSpeech,
+  microphoneLostStatus,
   openCapture,
   PreRollBuffer,
   PRE_ROLL_SAMPLES,
+  recordWav,
   SAMPLE_RATE,
 } from "./audio";
 
@@ -82,11 +84,18 @@ describe("PreRollBuffer", () => {
 });
 
 function stubAudio() {
+  const listeners = new Set<() => void>();
   const track = {
     readyState: "live",
     stop: vi.fn(() => {
       track.readyState = "ended";
     }),
+    addEventListener: vi.fn((_type: string, listener: () => void) => listeners.add(listener)),
+    removeEventListener: vi.fn((_type: string, listener: () => void) => listeners.delete(listener)),
+  };
+  const unplug = () => {
+    track.readyState = "ended";
+    [...listeners].forEach((listener) => listener());
   };
   const processor = {
     onaudioprocess: null as ((event: unknown) => void) | null,
@@ -118,7 +127,7 @@ function stubAudio() {
         inputBuffer: { getChannelData: () => new Float32Array(size).fill(value) },
       });
   };
-  return { context, track, feed };
+  return { context, track, feed, unplug };
 }
 
 describe("openCapture", () => {
@@ -214,6 +223,75 @@ describe("openCapture", () => {
     expect(capture.isLive()).toBe(false);
   });
 
+  it("beendet die Aufnahme mit den bisherigen Samples, wenn der Mikrofon-Track endet", async () => {
+    const { feed, unplug } = stubAudio();
+    const capture = await openCapture("default", undefined, PRE_ROLL_SAMPLES);
+    const onLost = vi.fn();
+    feed(0.25, 4);
+    const recording = capture.begin(vi.fn(), vi.fn(), onLost);
+    feed(0.5, 4);
+
+    unplug();
+    const result = await recording.finish();
+
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(result.microphoneLost).toBe(true);
+    expect(result.recordedSampleCount).toBe(SAMPLE_RATE);
+    expect(result.sampleCount).toBe(2 * SAMPLE_RATE);
+    expect(result.speechDetected).toBe(true);
+  });
+
+  it("meldet keinen Mikrofonverlust bei einer normalen Aufnahme", async () => {
+    const { feed } = stubAudio();
+    const capture = await openCapture("default", undefined, PRE_ROLL_SAMPLES);
+    const onLost = vi.fn();
+    const recording = capture.begin(vi.fn(), vi.fn(), onLost);
+    feed(0.5, 2);
+
+    const result = await recording.finish();
+
+    expect(result.microphoneLost).toBe(false);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("meldet einen Track, der vor dem Start endete, als Mikrofonverlust", async () => {
+    const { unplug } = stubAudio();
+    const capture = await openCapture("default", undefined, PRE_ROLL_SAMPLES);
+    const onLost = vi.fn();
+    unplug();
+
+    const recording = capture.begin(vi.fn(), vi.fn(), onLost);
+    const result = await recording.finish();
+
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(result.microphoneLost).toBe(true);
+  });
+
+  it("nimmt nach dem Verlust keine weiteren Samples auf", async () => {
+    const { feed, unplug } = stubAudio();
+    const capture = await openCapture("default", undefined, 0);
+    const recording = capture.begin(vi.fn());
+    feed(0.5, 2);
+    unplug();
+    feed(0, 4);
+
+    const result = await recording.finish();
+
+    expect(result.recordedSampleCount).toBe(8_000);
+  });
+
+  it("reicht onLost über recordWav an die Aufnahme weiter", async () => {
+    const { unplug } = stubAudio();
+    const capture = await openCapture("default", undefined, PRE_ROLL_SAMPLES);
+    const onLost = vi.fn();
+    await recordWav(vi.fn(), vi.fn(), "default", undefined, capture, onLost);
+
+    unplug();
+    unplug();
+
+    expect(onLost).toHaveBeenCalledTimes(1);
+  });
+
   it("setzt einen angehaltenen AudioContext beim Öffnen fort", async () => {
     const { context } = stubAudio();
     context.state = "suspended";
@@ -273,5 +351,12 @@ describe("containsSpeech", () => {
     const samples = new Float32Array(2 * window - 1);
     samples.fill(0.2);
     expect(containsSpeech(samples)).toBe(false);
+  });
+});
+
+describe("microphoneLostStatus", () => {
+  it("setzt den Hinweis einmal vor den Endstatus", () => {
+    expect(microphoneLostStatus("Fertig")).toBe("Mikrofon getrennt — Fertig");
+    expect(microphoneLostStatus("Mikrofon getrennt — Fertig")).toBe("Mikrofon getrennt — Fertig");
   });
 });

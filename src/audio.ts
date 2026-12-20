@@ -9,11 +9,17 @@ export type RecordedAudio = {
   sampleCount: number;
   recordedSampleCount: number;
   speechDetected: boolean;
+  /** True when the microphone track ended during the recording, for example after unplugging a headset. */
+  microphoneLost: boolean;
 };
 export type Recording = { finish: () => Promise<RecordedAudio>; discard: () => Promise<void> };
 /** An open microphone stream. It keeps a rolling pre-roll buffer until `begin` starts a recording. */
 export type Capture = {
-  begin: (onState: (active: boolean) => void, onLevel?: (level: number) => void) => Recording;
+  begin: (
+    onState: (active: boolean) => void,
+    onLevel?: (level: number) => void,
+    onLost?: () => void,
+  ) => Recording;
   isLive: () => boolean;
   close: () => Promise<void>;
 };
@@ -99,7 +105,11 @@ export function containsSpeech(samples: Float32Array): boolean {
 }
 
 /** Prepend the pre-roll samples to the recorded frames and encode one WAV. */
-export function buildRecording(preRoll: Float32Array, frames: Float32Array[]): RecordedAudio {
+export function buildRecording(
+  preRoll: Float32Array,
+  frames: Float32Array[],
+  microphoneLost = false,
+): RecordedAudio {
   const recorded = concatenate(frames);
   const samples = concatenate([preRoll, recorded]);
   return {
@@ -107,8 +117,13 @@ export function buildRecording(preRoll: Float32Array, frames: Float32Array[]): R
     sampleCount: samples.length,
     recordedSampleCount: recorded.length,
     speechDetected: containsSpeech(recorded),
+    microphoneLost,
   };
 }
+
+/** Put the lost-microphone notice in front of the final status, once. */
+export const microphoneLostStatus = (status: string) =>
+  status.startsWith("Mikrofon getrennt") ? status : `Mikrofon getrennt — ${status}`;
 
 export async function openCapture(
   deviceId = "default",
@@ -149,9 +164,21 @@ export async function openCapture(
   let released = false;
   let onState: (active: boolean) => void = () => undefined;
   let onLevel: (level: number) => void = () => undefined;
+  let onLost: () => void = () => undefined;
+  let microphoneLost = false;
+  // An unplugged device ends the track. Remember it for the recording and tell the owner once.
+  const handleTrackEnded = () => {
+    if (released || !recording || microphoneLost) return;
+    microphoneLost = true;
+    onLost();
+  };
+  const tracks = stream.getTracks();
+  tracks.forEach((track) => track.addEventListener("ended", handleTrackEnded));
   processor.onaudioprocess = (event) => {
     if (released) return;
     if (!recording && preRollSamples <= 0) return;
+    // After the loss the track delivers only silence, so the recording keeps just the earlier audio.
+    if (recording && microphoneLost) return;
     const samples = new Float32Array(event.inputBuffer.getChannelData(0));
     if (!recording) {
       preRoll.push(samples);
@@ -174,7 +201,10 @@ export async function openCapture(
     preRoll.discard();
     source.disconnect();
     processor.disconnect();
-    stream.getTracks().forEach((track) => track.stop());
+    tracks.forEach((track) => {
+      track.removeEventListener("ended", handleTrackEnded);
+      track.stop();
+    });
     await context.close().catch(() => undefined);
     if (recording) {
       onState(false);
@@ -193,18 +223,21 @@ export async function openCapture(
       context.state === "running" &&
       stream.getTracks().every((track) => track.readyState === "live"),
     close: release,
-    begin: (stateCallback, levelCallback = () => undefined) => {
+    begin: (stateCallback, levelCallback = () => undefined, lostCallback = () => undefined) => {
       if (released || recording) throw new Error("Die Aufnahme kann nicht gestartet werden.");
       onState = stateCallback;
       onLevel = levelCallback;
+      onLost = lostCallback;
       lead = preRoll.take();
       preRoll.discard();
       recording = true;
       onState(true);
+      // A track that ended before the start, for example during the start tone, counts as a loss too.
+      if (tracks.some((track) => track.readyState === "ended")) handleTrackEnded();
       return {
         finish: async () => {
           await release();
-          const result = buildRecording(lead, frames);
+          const result = buildRecording(lead, frames, microphoneLost);
           clearAudio();
           return result;
         },
@@ -228,8 +261,9 @@ export async function recordWav(
     autoGainControl: true,
   },
   capture?: Capture,
+  onLost: () => void = () => undefined,
 ): Promise<Recording> {
-  return (capture ?? (await openCapture(deviceId, processing))).begin(onState, onLevel);
+  return (capture ?? (await openCapture(deviceId, processing))).begin(onState, onLevel, onLost);
 }
 
 function wavToBase64(samples: Float32Array, sampleRate: number) {
