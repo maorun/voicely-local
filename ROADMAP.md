@@ -53,15 +53,6 @@ No open entry.
 - **Goal:** Add the menu item "Letztes Diktat einfügen" to the tray menu. Paste the newest history entry through the existing clipboard paster and its clipboard restore. Disable the item when the history is empty or when the Accessibility permission is missing.
 - **Acceptance test:** A unit test for the tray state disables the item for an empty history. With 1 history entry, the menu action pastes that entry and restores the previous clipboard.
 
-### Stop a Whisper transcription that does not end
-
-- **Rank:** Feature model. Total 30/40 (dictation 8, privacy 8, harmony 8, safety 6). Effort S. Estimate.
-- **Area:** whisper, worker, fix.
-- **Location:** `src-tauri/src/lib.rs` (`run_cancellable`, `transcribe_local`).
-- **Problem:** `run_cancellable` waits for the worker without a deadline. A worker that hangs keeps the dictation in the processing state until the user cancels it.
-- **Goal:** Give each transcription a deadline from the audio length, for example 30 seconds plus 3 times the recording length. Kill and reap the worker at the deadline, clean up the registry and return a clear error. Keep the text editor unchanged.
-- **Acceptance test:** A Rust unit test runs `run_cancellable` with a command that sleeps longer than a short deadline. The test expects the timeout error, an empty registry and a reaped child.
-
 ### Write spoken German numbers as digits
 
 - **Rank:** Feature model. Total 30/40 (dictation 8, privacy 9, harmony 7, safety 6). Effort M. Estimate.
