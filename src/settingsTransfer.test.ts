@@ -173,6 +173,13 @@ describe("parseSettingsImport limits", () => {
   });
 
   it("accepts each supported silence value and tone", () => {
+    for (const textModelIdleMinutes of [1, 5, 15])
+      expect(imported(wrap({ textModelIdleMinutes })).settings.textModelIdleMinutes).toBe(
+        textModelIdleMinutes,
+      );
+    expect(imported(wrap({ textModelIdleMinutes: 7 })).settings.textModelIdleMinutes).toBe(
+      DEFAULT_SETTINGS.textModelIdleMinutes,
+    );
     for (const silenceSeconds of [0, 10, 12, 15, 20])
       expect(imported(wrap({ silenceSeconds })).settings.silenceSeconds).toBe(silenceSeconds);
     for (const tone of ["neutral", "professional", "casual"])

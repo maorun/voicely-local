@@ -39,3 +39,17 @@ export function interruptedDownloads(models: TextModel[]): InterruptedDownload[]
         : undefined,
     }));
 }
+
+/** The state of the text model worker after the user asks to unload it. */
+export type UnloadResult = { loaded: boolean; message: string };
+
+/** Asks the backend to end the idle text model worker and maps the answer to the UI state. */
+export async function unloadTextModel(
+  invokeCommand: (command: "unload_text_model") => Promise<string>,
+): Promise<UnloadResult> {
+  const outcome = await invokeCommand("unload_text_model");
+  if (outcome === "busy")
+    return { loaded: true, message: "Das Textmodell arbeitet gerade und bleibt geladen." };
+  if (outcome === "unloaded") return { loaded: false, message: "Das Textmodell wurde entladen." };
+  return { loaded: false, message: "Das Textmodell ist nicht geladen." };
+}

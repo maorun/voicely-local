@@ -50,7 +50,7 @@
 - The main process communicates with workers through temporary files, stdout/stderr, Tauri events, and process IDs. Preserve request IDs so streamed output and cancellation cannot affect another request.
 - Drain worker `stdout` and `stderr` concurrently from process start. Native model libraries can emit enough diagnostics to deadlock a child whose stderr pipe is not continuously read.
 - Run downloads, full-file SHA-256 checks, model warm-up, and native inference in background tasks; never block the Tauri/UI thread. Always surface an explicit UI progress or timeout state.
-- The LLM worker is persistent for a 5-minute idle period, accepts one generation at a time, uses request IDs for streaming/cancellation, and must have bounded request timeouts plus cleanup.
+- The LLM worker is persistent for a user-set idle period (1, 5 or 15 minutes, default 5), accepts one generation at a time, uses request IDs for streaming/cancellation, and must have bounded request timeouts plus cleanup.
 - On macOS, terminate llama.cpp/ggml Metal workers without normal C++ teardown if it crashes in Metal residency-set destructors; ensure process-exit handling cannot take down or make the main app appear to crash.
 - Qwen3 prompts must disable reasoning (`/no_think` and a closed empty `<think>` block), otherwise hidden reasoning makes short writing actions appear slow.
 - Worker binaries must be built for the target architecture and bundled as resources. Any release packaging change must verify that the workers are executable inside `.app`. `prepare:workers` must explicitly `chmod +x` outputs after copying: pre-creating destination files and then copying over them can otherwise preserve non-executable modes.
