@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import workflow from "../.github/workflows/ci.yml?raw";
+
+type Step = { name: string; run?: string; text: string };
+
+/** Removes a trailing comment and one pair of surrounding quotes from a YAML scalar. */
+function scalar(value: string): string {
+  const unquoted = value.replace(/\s+#.*$/, "").trim();
+  return unquoted.replace(/^(["'])(.*)\1$/, "$2");
+}
+
+/** Splits the workflow text into steps. A step starts at a `- name:`, `- uses:` or `- run:` line. */
+function parseSteps(text: string): Step[] {
+  const blocks = text.split(/^(?=\s+- (?:name|uses|run):)/m).slice(1);
+  return blocks.map((block) => {
+    const name = block.match(/^\s+- name:\s*(.+)$/m)?.[1] ?? "";
+    const run = block.match(/^\s+(?:- )?run:\s*(.+)$/m)?.[1];
+    return { name: scalar(name), run: run === undefined ? undefined : scalar(run), text: block };
+  });
+}
+
+describe("parseSteps", () => {
+  it("reads plain, quoted, commented and leading-dash run values", () => {
+    const steps = parseSteps(
+      [
+        "    steps:",
+        "      - name: A",
+        "        run: npm test",
+        "      - name: B",
+        '        run: "npm test"  # comment',
+        "      - run: 'npm ci'",
+      ].join("\n"),
+    );
+    expect(steps.map((step) => step.run)).toEqual(["npm test", "npm test", "npm ci"]);
+  });
+});
+
+describe("CI workflow", () => {
+  const steps = parseSteps(workflow);
+  const commands = steps.map((step) => step.run);
+
+  it("runs the Vitest suite once", () => {
+    expect(commands.filter((command) => command === "npm test")).toHaveLength(1);
+  });
+
+  it("runs the tests after the install and before the frontend build", () => {
+    const install = commands.indexOf("npm ci");
+    const test = commands.indexOf("npm test");
+    const build = commands.indexOf("npm run build");
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(test).toBeGreaterThan(install);
+    expect(build).toBeGreaterThan(test);
+  });
+
+  it("lets a failing test fail the job", () => {
+    const step = steps.find((candidate) => candidate.run === "npm test");
+    expect(step).toBeDefined();
+    expect(step?.text).not.toMatch(/^\s+continue-on-error:/m);
+    expect(step?.text).not.toMatch(/^\s+if:/m);
+  });
+});

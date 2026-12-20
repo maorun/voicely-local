@@ -26,15 +26,6 @@ No open entry.
 
 ## Priority 2
 
-### Run the Vitest suite in the CI workflow
-
-- **Rank:** Feature model. Total 31/40 (dictation 4, privacy 9, harmony 9, safety 9). Effort S. Estimate.
-- **Area:** ci, tech-debt.
-- **Location:** `.github/workflows/ci.yml`, `package.json` (`test`).
-- **Problem:** The CI workflow runs the format check, the build and `cargo check`, but not `npm test`. A pull request can break a tested behavior, for example the shortcut lifecycle, and CI stays green.
-- **Goal:** Add a step that runs `npm test` after `npm ci` and before the frontend build. Keep the job time inside the current timeout.
-- **Acceptance test:** A pull request with a failing assertion in `src/shortcuts.test.ts` makes the CI job fail. The master run shows the test count in the log.
-
 ### Undo a finished rewrite action
 
 - **Rank:** Feature model. Total 31/40 (dictation 7, privacy 9, harmony 8, safety 7). Effort S. Estimate.

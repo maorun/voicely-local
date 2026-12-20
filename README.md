@@ -133,7 +133,7 @@ Whisper and llama.cpp run in isolated workers to avoid duplicate `ggml` symbol c
 
 ## CI
 
-GitHub Actions runs on macOS for pushes to `master` and pull requests. It caches npm, Cargo build artifacts, and the verified Whisper Small model, then runs the full desktop build plus native worker checks.
+GitHub Actions runs on macOS for pushes to `master` and pull requests. It caches npm, Cargo build artifacts, and the verified Whisper Small model, then runs the Vitest suite, the format check, the frontend build, the native worker checks and the whitespace check.
 
 ## License and model notices
 
