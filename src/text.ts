@@ -186,11 +186,139 @@ const englishRules: LanguageRules = {
   ],
 };
 
-const ruleGroups: Record<string, LanguageRules> = { de: germanRules, en: englishRules };
+const frenchPunctuation: Array<[RegExp, string]> = [
+  [/\s+point[- ]virgule(?![\p{L}\p{N}])[ \t]*/giu, "; "],
+  [/\s+virgule(?![\p{L}\p{N}])[ \t]*/giu, ", "],
+  [/\s+points? d['’]interrogation(?![\p{L}\p{N}])[ \t]*/giu, "? "],
+  [/\s+points? d['’]exclamation(?![\p{L}\p{N}])[ \t]*/giu, "! "],
+  [/\s+deux[- ]points(?![\p{L}\p{N}])[ \t]*/giu, ": "],
+  [/\s+point(?![\p{L}\p{N}])[ \t]*/giu, ". "],
+  [/\s+tiret(?![\p{L}\p{N}])[ \t]*/giu, " — "],
+  [/\s+trait d['’]union(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/\s+nouveau paragraphe(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+(?:à la ligne|nouvelle ligne)(?![\p{L}\p{N}])\s*/giu, "\n"],
+];
 
-/** Selects the rule group from a language code such as "en" or "en-US". Unknown codes and "auto" use German. */
+const spanishPunctuation: Array<[RegExp, string]> = [
+  [/\s+punto y coma(?![\p{L}\p{N}])[ \t]*/giu, "; "],
+  [/\s+punto y aparte(?![\p{L}\p{N}])\s*/giu, ".\n\n"],
+  [/\s+coma(?![\p{L}\p{N}])[ \t]*/giu, ", "],
+  [/\s+dos puntos(?![\p{L}\p{N}])[ \t]*/giu, ": "],
+  [/\s+(?:punto final|punto)(?![\p{L}\p{N}])[ \t]*/giu, ". "],
+  [/\s+(?:signo de )?cierre de interrogación(?![\p{L}\p{N}])[ \t]*/giu, "? "],
+  [/\s+signo de interrogación(?![\p{L}\p{N}])[ \t]*/giu, "? "],
+  [/\s+(?:signo de )?(?:cierre de )?exclamación(?![\p{L}\p{N}])[ \t]*/giu, "! "],
+  [/\s+raya(?![\p{L}\p{N}])[ \t]*/giu, " — "],
+  [/\s+guion(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/\s+nuevo párrafo(?![\p{L}\p{N}])\s*/giu, "\n\n"],
+  [/\s+nueva línea(?![\p{L}\p{N}])\s*/giu, "\n"],
+];
+
+const frenchRules: LanguageRules = {
+  punctuation: frenchPunctuation,
+  fillers: ["euh", "heu", "hum", "bah", "du coup", "en fait", "genre"],
+  strongOnlyFillers: ["du coup", "en fait", "genre"],
+  falseStart: /\b(?:non|correction),\s+/giu,
+  enumeration:
+    /\b(?:premièrement|deuxièmement|troisièmement|quatrièmement|cinquièmement)\b\s*[:,]?\s*/giu,
+  tone: {
+    professional: [
+      [/\bsalut\b/giu, "Bonjour"],
+      [/\bmerci\b(?! beaucoup)/giu, "Merci beaucoup"],
+    ],
+    casual: [
+      [/\bbonjour\b/giu, "Salut"],
+      [/\bmerci beaucoup\b/giu, "Merci"],
+    ],
+  },
+  timeCorrections: false,
+  questionWords: [
+    "qu'est-ce que",
+    "qu’est-ce que",
+    "est-ce que",
+    "quand",
+    "où",
+    "pourquoi",
+    "comment",
+    "combien",
+    "quel",
+    "quelle",
+    "quels",
+    "quelles",
+    "lequel",
+    "laquelle",
+  ],
+  statementPhrases: ["quand même", "comment dire", "quel dommage", "quelle surprise"],
+  hallucinations: ["merci d'avoir regardé cette vidéo"],
+};
+
+const spanishRules: LanguageRules = {
+  punctuation: spanishPunctuation,
+  fillers: ["eh", "em", "ehm", "mm", "o sea", "pues", "digamos"],
+  strongOnlyFillers: ["o sea", "pues", "digamos"],
+  falseStart: /\b(?:no|corrección),\s+/giu,
+  enumeration:
+    /\b(?:en primer lugar|en segundo lugar|en tercer lugar|en cuarto lugar|en quinto lugar)\b\s*[:,]?\s*/giu,
+  tone: {
+    professional: [
+      [/\bhola\b/giu, "Buenos días"],
+      [/(?<!\p{L})(?:(?:muchísimas|muchas|mil) )?gracias(?!\p{L})/giu, "Muchas gracias"],
+    ],
+    casual: [
+      [/\bbuenos días\b/giu, "Hola"],
+      [/\bmuchas gracias\b/giu, "Gracias"],
+    ],
+  },
+  timeCorrections: false,
+  questionWords: [
+    "qué",
+    "quién",
+    "quiénes",
+    "cómo",
+    "cuándo",
+    "dónde",
+    "adónde",
+    "cuál",
+    "cuáles",
+    "cuánto",
+    "cuánta",
+    "cuántos",
+    "cuántas",
+    "por qué",
+  ],
+  statementPhrases: ["qué bien", "qué lástima", "qué pena", "cómo no"],
+  hallucinations: ["gracias por ver el vídeo"],
+};
+
+/** Rules for a language without its own group: only the whitespace and repetition cleanup runs. */
+const plainRules: LanguageRules = {
+  punctuation: [],
+  fillers: [],
+  strongOnlyFillers: [],
+  falseStart: /(?!)/gu,
+  enumeration: /(?!)/gu,
+  tone: { professional: [], casual: [] },
+  timeCorrections: false,
+  questionWords: [],
+  statementPhrases: [],
+  hallucinations: [],
+};
+
+const ruleGroups: Record<string, LanguageRules> = {
+  de: germanRules,
+  en: englishRules,
+  fr: frenchRules,
+  es: spanishRules,
+};
+
+/**
+ * Selects the rule group from a language code such as "en" or "en-US". "auto" and an empty code use German.
+ * Any other code without a group gets the plain rules, so no German word touches a foreign text.
+ */
 export function rulesForLanguage(language: string): LanguageRules {
-  return ruleGroups[language.toLowerCase().split(/[-_]/)[0]] ?? germanRules;
+  const code = language.toLowerCase().split(/[-_]/)[0];
+  if (code === "" || code === "auto") return germanRules;
+  return Object.prototype.hasOwnProperty.call(ruleGroups, code) ? ruleGroups[code] : plainRules;
 }
 
 /** Applies only deterministic, on-device transformations; it never calls a model or service. */
@@ -241,6 +369,7 @@ function resolveTimeCorrections(text: string) {
 }
 
 function removeFillers(text: string, level: ProcessingLevel, rules: LanguageRules) {
+  if (rules.fillers.length === 0) return text;
   const active =
     level === "strong"
       ? rules.fillers
@@ -378,14 +507,17 @@ function sentenceStart(phrases: string[]) {
   );
 }
 
-const questionPatterns = new Map<LanguageRules, { question: RegExp; statement: RegExp | null }>();
+const questionPatterns = new Map<
+  LanguageRules,
+  { question: RegExp | null; statement: RegExp | null }
+>();
 
 /** Returns the compiled question and statement patterns of one rule group. The rule data is static, so each group compiles once. */
 function questionPatternsFor(rules: LanguageRules) {
   let patterns = questionPatterns.get(rules);
   if (!patterns) {
     patterns = {
-      question: sentenceStart(rules.questionWords),
+      question: rules.questionWords.length ? sentenceStart(rules.questionWords) : null,
       statement: rules.statementPhrases.length ? sentenceStart(rules.statementPhrases) : null,
     };
     questionPatterns.set(rules, patterns);
@@ -402,7 +534,7 @@ function finishSentences(text: string, rules: LanguageRules | null) {
     const sentences = paragraph.split(/(?<=[.!?])\s+|\n/).map((part) => {
       const value = part.trim();
       if (!value) return "";
-      const capped = value.replace(/^([a-zäöü])/u, (letter) => letter.toUpperCase());
+      const capped = value.replace(/^(\p{Ll})/u, (letter) => letter.toUpperCase());
       if (/[.!?:;—–-]$/.test(capped) || capped.startsWith("•")) return capped;
       return question?.test(capped) && !statement?.test(capped) ? `${capped}?` : `${capped}.`;
     });
@@ -416,6 +548,7 @@ const hallucinationKeys = new Map<LanguageRules, Set<string>>();
 const hallucinationKey = (sentence: string) =>
   sentence
     .toLowerCase()
+    .replace(/[’‘]/g, "'")
     .replace(/[\s.!?,;:…]+$/u, "")
     .replace(/\s+/g, " ")
     .trim();

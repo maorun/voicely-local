@@ -44,15 +44,6 @@ No open entry.
 - **Goal:** Add the setting "Diktat an Cursor einfügen" (off by default). When it is on, insert the polished text at the cursor position of the editor, with one space between the words.
 - **Acceptance test:** A unit test of the insert function puts "Welt" into "Hallo |!" and expects "Hallo Welt!". With the setting off, the editor holds only the new dictation.
 
-### Add French and Spanish cleanup rules
-
-- **Rank:** Feature model. Total 26/40 (dictation 6, privacy 9, harmony 7, safety 4). Effort M. Estimate.
-- **Area:** feature, text-cleanup.
-- **Location:** `src/text.ts` (`ruleGroups`, `rulesForLanguage`), `src/text.test.ts`.
-- **Problem:** The app profiles offer French and Spanish, but `ruleGroups` holds only German and English. `rulesForLanguage` falls back to the German rules, so French text gets German punctuation words and German fillers.
-- **Goal:** Add a French and a Spanish rule group with spoken punctuation, fillers and question words. Use no fallback to German for a known language without rules: apply only the whitespace cleanup.
-- **Acceptance test:** Unit tests convert "bonjour virgule ça va point d'interrogation" to "Bonjour, ça va?" and "hola coma qué tal" to "Hola, qué tal". A French text keeps the German filler word "halt".
-
 ## Priority 3
 
 ### Limit the length of a toggle recording
