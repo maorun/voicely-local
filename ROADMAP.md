@@ -46,15 +46,6 @@ No open entry.
 - **Goal:** Add a maximum recording length (default 10 minutes, user-configurable). Show a warning in the overlay 30 seconds before the limit, then stop and transcribe the recording.
 - **Acceptance test:** A test with a fake clock stops the recording at the limit and transcribes it. The overlay shows the warning 30 seconds before the stop.
 
-### Switch off the automatic paste per application
-
-- **Rank:** Feature model. Total 24/40 (dictation 6, privacy 7, harmony 6, safety 5). Effort M. Estimate.
-- **Area:** feature, paste, settings.
-- **Location:** `src/appProfiles.ts` (`AppProfile`, `applyProfile`, `sanitizeProfiles`), `src/AppProfilesSettings.tsx`, `src/hooks/useDictation.ts`, `src/settingsTransfer.ts`.
-- **Problem:** The automatic paste is one global switch. A user who dictates into a terminal or a password manager cannot block the paste for these apps only.
-- **Goal:** Add an optional `autoPaste` field (on, off, default) to each app profile. Apply it with the other profile values at the dictation start. Keep the text in the editor when the profile blocks the paste.
-- **Acceptance test:** A unit test of `applyProfile` returns `autoPaste: false` for a profile with "off". The settings import keeps an older profile without the field valid.
-
 ### Delete all local data in one action
 
 - **Rank:** Feature model. Total 22/40 (dictation 2, privacy 10, harmony 6, safety 4). Effort M. Estimate.

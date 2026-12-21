@@ -3,11 +3,13 @@ import {
   applyProfile,
   findProfile,
   lookupProfile,
+  noPasteStatus,
   removeProfile,
   sanitizeProfiles,
   saveProfile,
   MAX_PROFILES,
   type AppProfile,
+  type ProfileSettings,
 } from "./appProfiles";
 import { polishTranscript } from "./text";
 
@@ -17,12 +19,69 @@ const mail: AppProfile = {
   processing: "strong",
   language: "en",
 };
-const defaults = { tone: "neutral", processing: "standard", language: "de" } as const;
+const defaults = {
+  tone: "neutral",
+  processing: "standard",
+  language: "de",
+  autoPaste: true,
+} as const;
 
 describe("app profiles", () => {
   it("applies the Mail profile when Mail is frontmost", () => {
     const effective = applyProfile(defaults, findProfile([mail], "Mail"));
-    expect(effective).toEqual({ tone: "professional", processing: "strong", language: "en" });
+    expect(effective).toEqual({
+      tone: "professional",
+      processing: "strong",
+      language: "en",
+      autoPaste: true,
+    });
+  });
+
+  it("blocks the automatic paste for a profile with autoPaste off", () => {
+    expect(applyProfile(defaults, { ...mail, autoPaste: "off" }).autoPaste).toBe(false);
+  });
+
+  it("forces the automatic paste for a profile with autoPaste on", () => {
+    expect(
+      applyProfile({ ...defaults, autoPaste: false }, { ...mail, autoPaste: "on" }).autoPaste,
+    ).toBe(true);
+  });
+
+  it("keeps the global paste switch for default and for a missing autoPaste", () => {
+    expect(applyProfile(defaults, { ...mail, autoPaste: "default" }).autoPaste).toBe(true);
+    expect(applyProfile(defaults, mail).autoPaste).toBe(true);
+    expect(applyProfile({ ...defaults, autoPaste: false }, mail).autoPaste).toBe(false);
+  });
+
+  it("adds no autoPaste key when neither the settings nor the profile hold a value", () => {
+    const { autoPaste: _ignored, ...rest } = defaults;
+    const bare: ProfileSettings = rest;
+    expect(applyProfile(bare, mail)).not.toHaveProperty("autoPaste");
+    expect(applyProfile(bare, { ...mail, autoPaste: "off" }).autoPaste).toBe(false);
+  });
+
+  it("saves a profile in the same shape that the reader returns", () => {
+    const saved = saveProfile([], { ...mail, autoPaste: "default" }).profiles;
+    expect(saved).toEqual([mail]);
+    expect(saved).toEqual(sanitizeProfiles(saved));
+    expect(saveProfile([], { ...mail, autoPaste: "off" }).profiles).toEqual([
+      { ...mail, autoPaste: "off" },
+    ]);
+  });
+
+  it("names the profile in the status only when the profile blocked the paste", () => {
+    expect(noPasteStatus(true, false)).toContain("Profil");
+    expect(noPasteStatus(false, false)).not.toContain("Profil");
+    expect(noPasteStatus(true, true)).not.toContain("Profil");
+  });
+
+  it("keeps an older profile without autoPaste valid and drops an invalid value", () => {
+    expect(sanitizeProfiles([mail])).toEqual([mail]);
+    expect(sanitizeProfiles([{ ...mail, autoPaste: "off" }])).toEqual([
+      { ...mail, autoPaste: "off" },
+    ]);
+    expect(sanitizeProfiles([{ ...mail, autoPaste: "default" }])).toEqual([mail]);
+    expect(sanitizeProfiles([{ ...mail, autoPaste: "maybe" }])).toEqual([]);
   });
 
   it("uses the default settings for an app without a profile", () => {

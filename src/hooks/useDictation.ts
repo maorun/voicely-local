@@ -17,7 +17,7 @@ import {
   type Capture,
   type Recording,
 } from "../audio";
-import { applyProfile, lookupProfile, type AppProfile } from "../appProfiles";
+import { applyProfile, lookupProfile, noPasteStatus, type AppProfile } from "../appProfiles";
 import { createClipboardPaster } from "../clipboard";
 import { createCuePlayer, preRollStreamWanted, selectPreRoll, webAudioTone } from "../cues";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "../cancelDictation";
@@ -172,7 +172,10 @@ export function useDictation({
       if (run.cancelled) return;
       // The capture is closed now, so the stop tone never lands in the recording.
       void playCue("stop");
-      const effective = applyProfile(settings, await (profilePromise ?? null));
+      const effective = applyProfile(
+        { ...settings, autoPaste: settings.autoPasteEnabled },
+        await (profilePromise ?? null),
+      );
       if (run.cancelled) return;
       // WPM measures recorded microphone audio only (16 kHz mono, pre-roll included), never transcription, rewriting, or paste latency.
       const durationSeconds = sampleCount / 16_000;
@@ -279,7 +282,8 @@ export function useDictation({
       });
       // Hide the overlay before the paste step so it cannot take focus from the target app.
       void invoke("hide_dictation_overlay");
-      if (settings.autoPasteEnabled && systemStatus?.accessibilityGranted) {
+      // The profile of the frontmost app can block the paste. The text then stays in the editor.
+      if (effective.autoPaste && systemStatus?.accessibilityGranted) {
         try {
           setStatus(
             `Fertig — wird automatisch in ${pasteTargetLabel(settings.pasteTargetAppPath) ?? "die aktive App"} eingefügt …`,
@@ -296,7 +300,7 @@ export function useDictation({
           );
         }
       } else {
-        setStatus("Fertig — nur auf diesem Gerät verarbeitet");
+        setStatus(noPasteStatus(settings.autoPasteEnabled, effective.autoPaste));
       }
     } catch (error) {
       setStatus(

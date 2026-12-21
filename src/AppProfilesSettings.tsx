@@ -1,10 +1,12 @@
 import { useState } from "react";
 import {
   normalizeAppName,
+  PROFILE_AUTO_PASTE,
   PROFILE_LANGUAGES,
   removeProfile,
   saveProfile,
   type AppProfile,
+  type AutoPasteMode,
   type ProfileSettings,
 } from "./appProfiles";
 import type { ProcessingLevel, Tone } from "./text";
@@ -27,6 +29,12 @@ const LANGUAGE_LABELS: Record<string, string> = {
   fr: "Französisch",
 };
 
+const AUTO_PASTE_LABELS: Record<AutoPasteMode, string> = {
+  default: "Globale Einstellung",
+  on: "Immer einfügen",
+  off: "Nie einfügen",
+};
+
 type Props = {
   profiles: AppProfile[];
   defaults: ProfileSettings;
@@ -40,6 +48,7 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
     tone: "professional",
     processing: defaults.processing,
     language: defaults.language,
+    autoPaste: "default",
   });
   const [message, setMessage] = useState("");
   function add() {
@@ -58,9 +67,9 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
         Profile pro Anwendung <span>⌄</span>
       </summary>
       <p>
-        Ton, Bearbeitungsstärke und Sprache gelten nur, wenn die genannte App beim Start des Diktats
-        im Vordergrund ist. Alle anderen Apps nutzen die Standardeinstellungen. Die Profile bleiben
-        auf diesem Gerät.
+        Ton, Bearbeitungsstärke, Sprache und automatisches Einfügen gelten nur, wenn die genannte
+        App beim Start des Diktats im Vordergrund ist. Alle anderen Apps nutzen die
+        Standardeinstellungen. Die Profile bleiben auf diesem Gerät.
       </p>
       {profiles.length > 0 && (
         <ul className="app-profile-list">
@@ -70,6 +79,9 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
               <span>
                 {TONE_LABELS[profile.tone]} · {LEVEL_LABELS[profile.processing]} ·{" "}
                 {LANGUAGE_LABELS[profile.language] ?? profile.language}
+                {profile.autoPaste && profile.autoPaste !== "default"
+                  ? ` · ${AUTO_PASTE_LABELS[profile.autoPaste]}`
+                  : ""}
               </span>
               <button
                 type="button"
@@ -132,6 +144,21 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
             {PROFILE_LANGUAGES.map((language) => (
               <option key={language} value={language}>
                 {LANGUAGE_LABELS[language]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Automatisches Einfügen
+          <select
+            value={draft.autoPaste ?? "default"}
+            onChange={(event) =>
+              setDraft({ ...draft, autoPaste: event.target.value as AutoPasteMode })
+            }
+          >
+            {PROFILE_AUTO_PASTE.map((mode) => (
+              <option key={mode} value={mode}>
+                {AUTO_PASTE_LABELS[mode]}
               </option>
             ))}
           </select>
