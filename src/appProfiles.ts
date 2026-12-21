@@ -1,8 +1,24 @@
 import type { ProcessingLevel, Tone } from "./text";
 
 /** One local rule: when `app` is frontmost at the dictation start, its tone, level and language replace the defaults. */
-export type AppProfile = { app: string; tone: Tone; processing: ProcessingLevel; language: string };
-export type ProfileSettings = { tone: Tone; processing: ProcessingLevel; language: string };
+export type AutoPasteMode = "default" | "on" | "off";
+export type AppProfile = {
+  app: string;
+  tone: Tone;
+  processing: ProcessingLevel;
+  language: string;
+  /** Optional. A profile from an older version has no value, which means "default". */
+  autoPaste?: AutoPasteMode;
+};
+export type ProfileSettings = {
+  tone: Tone;
+  processing: ProcessingLevel;
+  language: string;
+  /** The effective automatic-paste switch. A profile with "default" keeps this value. */
+  autoPaste?: boolean;
+};
+
+export const PROFILE_AUTO_PASTE: readonly AutoPasteMode[] = ["default", "on", "off"];
 
 export const PROFILE_TONES: readonly Tone[] = ["neutral", "professional", "casual"];
 export const PROFILE_LEVELS: readonly ProcessingLevel[] = ["light", "standard", "strong"];
@@ -31,26 +47,42 @@ export function applyProfile<T extends ProfileSettings>(
   settings: T,
   profile: AppProfile | null,
 ): T {
-  return profile
-    ? {
-        ...settings,
-        tone: profile.tone,
-        processing: profile.processing,
-        language: profile.language,
-      }
-    : settings;
+  if (!profile) return settings;
+  const autoPaste =
+    profile.autoPaste === "on" ? true : profile.autoPaste === "off" ? false : settings.autoPaste;
+  return {
+    ...settings,
+    tone: profile.tone,
+    processing: profile.processing,
+    language: profile.language,
+    // Without a global value and without an explicit profile value, the result carries no key.
+    ...(autoPaste === undefined ? {} : { autoPaste }),
+  };
+}
+
+/** "default" and a missing value mean the same, so only an explicit "on" or "off" persists. */
+function persistedAutoPaste(value: AutoPasteMode | undefined): { autoPaste?: AutoPasteMode } {
+  return value === "on" || value === "off" ? { autoPaste: value } : {};
+}
+
+/** Status text after a dictation that did not paste. It names the profile when the profile blocked the paste. */
+export function noPasteStatus(globalAutoPaste: boolean, effectiveAutoPaste: boolean | undefined) {
+  return globalAutoPaste && !effectiveAutoPaste
+    ? "Fertig — das Profil dieser App blockiert das automatische Einfügen"
+    : "Fertig — nur auf diesem Gerät verarbeitet";
 }
 
 function isProfile(value: unknown): value is AppProfile {
   if (!value || typeof value !== "object") return false;
-  const { app, tone, processing, language } = value as Record<string, unknown>;
+  const { app, tone, processing, language, autoPaste } = value as Record<string, unknown>;
   return (
     typeof app === "string" &&
     normalizeAppName(app) !== "" &&
     app.length <= MAX_APP_NAME &&
     PROFILE_TONES.includes(tone as Tone) &&
     PROFILE_LEVELS.includes(processing as ProcessingLevel) &&
-    PROFILE_LANGUAGES.includes(language as string)
+    PROFILE_LANGUAGES.includes(language as string) &&
+    (autoPaste === undefined || PROFILE_AUTO_PASTE.includes(autoPaste as AutoPasteMode))
   );
 }
 
@@ -69,6 +101,7 @@ export function sanitizeProfiles(value: unknown): AppProfile[] {
       tone: item.tone,
       processing: item.processing,
       language: item.language,
+      ...persistedAutoPaste(item.autoPaste),
     });
     if (result.length >= MAX_PROFILES) break;
   }
@@ -92,7 +125,8 @@ export function saveProfile(profiles: readonly AppProfile[], draft: AppProfile):
   const existing = profiles.findIndex((profile) => normalizeAppName(profile.app) === key);
   if (existing < 0 && profiles.length >= MAX_PROFILES)
     return { profiles: [...profiles], error: `Es sind höchstens ${MAX_PROFILES} Profile möglich.` };
-  const next = { ...draft, app };
+  const { autoPaste: _drop, ...rest } = draft;
+  const next: AppProfile = { ...rest, app, ...persistedAutoPaste(draft.autoPaste) };
   if (existing < 0) return { profiles: [...profiles, next] };
   return { profiles: profiles.map((profile, index) => (index === existing ? next : profile)) };
 }

@@ -130,12 +130,17 @@ describe("parseSettingsImport", () => {
         appProfiles: [
           { app: "Mail", tone: "casual", processing: "light", language: "de" },
           { app: "Bad", tone: "loud", processing: "light", language: "de" },
+          { app: "Term", tone: "casual", processing: "light", language: "de", autoPaste: "off" },
+          { app: "Bad2", tone: "casual", processing: "light", language: "de", autoPaste: "x" },
         ],
         userActions: [{ id: "", name: "x", instruction: "y" }],
         whisperVocabulary: "x",
       }),
     );
-    expect(result.settings.appProfiles).toHaveLength(1);
+    expect(result.settings.appProfiles).toEqual([
+      { app: "Mail", tone: "casual", processing: "light", language: "de" },
+      { app: "Term", tone: "casual", processing: "light", language: "de", autoPaste: "off" },
+    ]);
     expect(result.settings.userActions).toEqual([]);
     expect(result.settings.whisperVocabulary).toEqual([]);
   });
