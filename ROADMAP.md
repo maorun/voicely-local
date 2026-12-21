@@ -46,15 +46,6 @@ No open entry.
 - **Goal:** Add a maximum recording length (default 10 minutes, user-configurable). Show a warning in the overlay 30 seconds before the limit, then stop and transcribe the recording.
 - **Acceptance test:** A test with a fake clock stops the recording at the limit and transcribes it. The overlay shows the warning 30 seconds before the stop.
 
-### Set the idle time of the text model worker
-
-- **Rank:** Feature model. Total 24/40 (dictation 4, privacy 7, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** llm, worker, settings.
-- **Location:** `src-tauri/src/lib.rs` (`LLM_IDLE_TIMEOUT`, `spawn_worker`), `src/views/ModelManager.tsx`, `src/settings.ts`.
-- **Problem:** The worker keeps the GGUF model in memory for a fixed 5 minutes. A Qwen3 14B model holds about 9 GB, and a user with low memory cannot release it earlier.
-- **Goal:** Add the button "Textmodell entladen", which ends an idle worker. Add an idle-time setting with 1, 5 and 15 minutes. Do not end a worker during a running generation.
-- **Acceptance test:** A Rust unit test of the idle check ends the worker after the set time and keeps it during a pending request. The button sets the worker status to not loaded.
-
 ### Switch off the automatic paste per application
 
 - **Rank:** Feature model. Total 24/40 (dictation 6, privacy 7, harmony 6, safety 5). Effort M. Estimate.

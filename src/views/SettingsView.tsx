@@ -141,6 +141,8 @@ export default function SettingsView({
         models={modelManager}
         wifiOnlyDownloads={settings.wifiOnlyDownloads}
         onWifiOnlyDownloadsChange={(enabled) => update("wifiOnlyDownloads", enabled)}
+        textModelIdleMinutes={settings.textModelIdleMinutes}
+        onTextModelIdleMinutesChange={(minutes) => update("textModelIdleMinutes", minutes)}
       />
       <details>
         <summary>

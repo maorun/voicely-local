@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { downloadPercent, formatBytes, interruptedDownloads, type TextModel } from "./models";
+import {
+  downloadPercent,
+  formatBytes,
+  interruptedDownloads,
+  unloadTextModel,
+  type TextModel,
+} from "./models";
 
 describe("formatBytes", () => {
   it("formats bytes as gigabytes with two decimals", () => {
@@ -49,5 +55,22 @@ describe("interruptedDownloads", () => {
       99,
       undefined,
     ]);
+  });
+});
+
+describe("unloadTextModel", () => {
+  it("reports the worker as not loaded after an unload", async () => {
+    const result = await unloadTextModel(async () => "unloaded");
+    expect(result).toEqual({ loaded: false, message: "Das Textmodell wurde entladen." });
+  });
+
+  it("keeps the worker marked as loaded while a generation runs", async () => {
+    const result = await unloadTextModel(async () => "busy");
+    expect(result.loaded).toBe(true);
+  });
+
+  it("reports not loaded when no worker runs", async () => {
+    const result = await unloadTextModel(async () => "none");
+    expect(result.loaded).toBe(false);
   });
 });

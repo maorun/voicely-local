@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { disposeWhenUnmounted } from "../events";
+import type { TextModelIdleMinutes } from "../settings";
+import { unloadTextModel } from "../models";
 import type { DownloadProgress, TextModel } from "../models";
 import { whisperActionPresentation, type WhisperAction } from "../whisperModels";
 
@@ -9,6 +11,7 @@ export type ModelToast = { title: string; subtitle: string };
 
 type ModelManagerOptions = {
   wifiOnlyDownloads: boolean;
+  textModelIdleMinutes: TextModelIdleMinutes;
   setToast: (toast: ModelToast) => void;
   refreshSystemStatus: () => Promise<void>;
 };
@@ -16,6 +19,7 @@ type ModelManagerOptions = {
 /** Holds the Whisper and text model lists, the downloads, the activation and the warm-up. */
 export function useModelManager({
   wifiOnlyDownloads,
+  textModelIdleMinutes,
   setToast,
   refreshSystemStatus,
 }: ModelManagerOptions) {
@@ -27,6 +31,7 @@ export function useModelManager({
   const [whisperAction, setWhisperAction] = useState<WhisperAction>(null);
   const [whisperMessage, setWhisperMessage] = useState("");
   const [modelWarming, setModelWarming] = useState(false);
+  const [textModelLoaded, setTextModelLoaded] = useState(false);
   const [discardingModelId, setDiscardingModelId] = useState<string | null>(null);
   const activationTimeoutRef = useRef<number | null>(null);
 
@@ -40,6 +45,7 @@ export function useModelManager({
     setModelWarming(true);
     void invoke<boolean>("warm_up_text_model")
       .then((warmed) => {
+        if (warmed) setTextModelLoaded(true);
         if (warmed)
           setToast({
             title: "Lokales Schreibmodell ist bereit",
@@ -49,6 +55,32 @@ export function useModelManager({
       .catch(() => undefined)
       .finally(() => setModelWarming(false));
   }, []);
+  useEffect(() => {
+    void invoke("set_text_model_idle_minutes", { minutes: textModelIdleMinutes }).catch(
+      () => undefined,
+    );
+  }, [textModelIdleMinutes]);
+  useEffect(() => {
+    const loaded = disposeWhenUnmounted(
+      listen("text-model-loaded", () => setTextModelLoaded(true)),
+    );
+    const unloaded = disposeWhenUnmounted(
+      listen("text-model-unloaded", () => setTextModelLoaded(false)),
+    );
+    return () => {
+      loaded();
+      unloaded();
+    };
+  }, []);
+  async function unloadModel() {
+    try {
+      const state = await unloadTextModel((command) => invoke<string>(command));
+      setTextModelLoaded(state.loaded);
+      setModelMessage(state.message);
+    } catch (error) {
+      setModelMessage(String(error));
+    }
+  }
   useEffect(() => {
     return disposeWhenUnmounted(
       listen<DownloadProgress>("model-download-progress", (event) =>
@@ -101,6 +133,7 @@ export function useModelManager({
       });
       setModelWarming(true);
       void invoke<boolean>("warm_up_text_model")
+        .then((warmed) => setTextModelLoaded(warmed))
         .catch(() => undefined)
         .finally(() => setModelWarming(false));
     } catch (error) {
@@ -206,6 +239,8 @@ export function useModelManager({
     whisperAction,
     whisperMessage,
     modelWarming,
+    textModelLoaded,
+    unloadModel,
     manageModel,
     cancelModelDownload,
     deleteModel,

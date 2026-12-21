@@ -1,11 +1,14 @@
 import { downloadPercent, formatBytes, interruptedDownloads } from "../models";
 import type { ModelManagerState } from "../hooks/useModelManager";
+import { TEXT_MODEL_IDLE_MINUTES, type TextModelIdleMinutes } from "../settings";
 import { whisperActionPresentation } from "../whisperModels";
 
 type ModelManagerProps = {
   models: ModelManagerState;
   wifiOnlyDownloads: boolean;
   onWifiOnlyDownloadsChange: (enabled: boolean) => void;
+  textModelIdleMinutes: TextModelIdleMinutes;
+  onTextModelIdleMinutesChange: (minutes: TextModelIdleMinutes) => void;
 };
 
 /** Renders the Whisper and local text model sections of the settings. */
@@ -13,6 +16,8 @@ export default function ModelManager({
   models,
   wifiOnlyDownloads,
   onWifiOnlyDownloadsChange,
+  textModelIdleMinutes,
+  onTextModelIdleMinutesChange,
 }: ModelManagerProps) {
   const {
     textModels,
@@ -30,6 +35,8 @@ export default function ModelManager({
     deleteWhisperModel,
     discardPartialDownload,
     discardingModelId,
+    textModelLoaded,
+    unloadModel,
   } = models;
   const busy = modelAction !== null || whisperAction !== null || discardingModelId !== null;
   const running = (id: string) => modelAction === id || whisperAction?.modelId === id;
@@ -237,6 +244,25 @@ export default function ModelManager({
             );
           })}
         </div>
+        <label className="wifi-only">
+          Textmodell im Speicher halten für{" "}
+          <select
+            value={textModelIdleMinutes}
+            onChange={(event) =>
+              onTextModelIdleMinutesChange(Number(event.target.value) as TextModelIdleMinutes)
+            }
+          >
+            {TEXT_MODEL_IDLE_MINUTES.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes} {minutes === 1 ? "Minute" : "Minuten"}
+              </option>
+            ))}
+          </select>{" "}
+          <span>Danach gibt die App den Speicher des Textmodells frei.</span>
+        </label>
+        <button onClick={() => void unloadModel()} disabled={!textModelLoaded}>
+          Textmodell entladen
+        </button>
         {modelMessage && <p className="model-message">{modelMessage}</p>}
       </details>
     </>

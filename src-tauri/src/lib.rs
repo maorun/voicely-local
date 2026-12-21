@@ -153,13 +153,54 @@ struct RewriteToken { request_id: String, token: String }
 struct DownloadProgress { model_id: String, downloaded_bytes: u64, total_bytes: Option<u64> }
 #[derive(Default)]
 struct DownloadState(Arc<Mutex<HashSet<String>>>);
-const LLM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+const LLM_IDLE_DEFAULT_MINUTES: u64 = 5;
+const LLM_IDLE_CHOICES_MINUTES: [u64; 3] = [1, 5, 15];
+/// Returns the idle time for a user choice. Only the listed minute values are valid.
+fn llm_idle_timeout(minutes: u64) -> Option<Duration> { LLM_IDLE_CHOICES_MINUTES.contains(&minutes).then(|| Duration::from_secs(minutes * 60)) }
 
 enum WorkerEvent { Token(String), Done, Error(String), Cancelled }
 
 struct LlmWorkerHandle { child: Mutex<std::process::Child>, stdin: Mutex<std::process::ChildStdin>, model_path: PathBuf, last_used: Mutex<Instant> }
-#[derive(Clone, Default)]
-struct LlmWorkerState { active: Arc<Mutex<Option<Arc<LlmWorkerHandle>>>>, pending: Arc<Mutex<HashMap<String, Sender<WorkerEvent>>>>, preparing: Arc<Mutex<HashSet<String>>>, cancelled_before_start: Arc<Mutex<HashSet<String>>>, benchmarking: Arc<std::sync::atomic::AtomicBool> }
+#[derive(Clone)]
+struct LlmWorkerState { active: Arc<Mutex<Option<Arc<LlmWorkerHandle>>>>, pending: Arc<Mutex<HashMap<String, Sender<WorkerEvent>>>>, preparing: Arc<Mutex<HashSet<String>>>, cancelled_before_start: Arc<Mutex<HashSet<String>>>, benchmarking: Arc<std::sync::atomic::AtomicBool>, idle_secs: Arc<std::sync::atomic::AtomicU64> }
+impl Default for LlmWorkerState {
+    fn default() -> Self {
+        Self { active: Default::default(), pending: Default::default(), preparing: Default::default(), cancelled_before_start: Default::default(), benchmarking: Default::default(), idle_secs: Arc::new(std::sync::atomic::AtomicU64::new(LLM_IDLE_DEFAULT_MINUTES * 60)) }
+    }
+}
+impl LlmWorkerState {
+    fn idle_timeout(&self) -> Duration { Duration::from_secs(self.idle_secs.load(std::sync::atomic::Ordering::SeqCst)) }
+    /// True while a generation runs, a rewrite request prepares one or the benchmark owns the worker.
+    fn is_busy(&self) -> bool {
+        if self.benchmarking.load(std::sync::atomic::Ordering::SeqCst) { return true; }
+        let pending = self.pending.lock().map(|pending| !pending.is_empty()).unwrap_or(true);
+        pending || self.preparing.lock().map(|preparing| !preparing.is_empty()).unwrap_or(true)
+    }
+}
+/// Ends the worker when it stays idle for `timeout` and no request is pending. Returns true when it ended the worker.
+/// The `active` lock stays held from the check to the kill. `spawn_worker` holds the same lock, so no request can
+/// take this worker between the check and the kill. The request guard marks each rewrite before it calls `spawn_worker`.
+fn unload_if_idle(workers: &LlmWorkerState, handle: &Arc<LlmWorkerHandle>, timeout: Duration) -> bool {
+    let Ok(mut active) = workers.active.lock() else { return false };
+    if !active.as_ref().map(|current| Arc::ptr_eq(current, handle)).unwrap_or(false) { return false; }
+    end_worker_if_idle(workers, &mut active, handle, timeout)
+}
+/// Ends the active worker when the idle check and the busy check pass. The caller holds the `active` lock.
+fn end_worker_if_idle(workers: &LlmWorkerState, active: &mut Option<Arc<LlmWorkerHandle>>, handle: &Arc<LlmWorkerHandle>, timeout: Duration) -> bool {
+    let idle = handle.last_used.lock().map(|instant| instant.elapsed()).unwrap_or_default();
+    if idle < timeout || workers.is_busy() { return false; }
+    // Hard-kill only, see `spawn_worker`: avoids the ggml Metal exit-time crash.
+    let _ = handle.child.lock().map(|mut child| child.kill());
+    *active = None;
+    let _ = handle.child.lock().map(|mut child| child.wait());
+    true
+}
+/// Ends the active worker at once when it is idle. Returns "unloaded", "busy" or "none".
+fn unload_now(workers: &LlmWorkerState) -> Result<&'static str, String> {
+    let mut active = workers.active.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.".to_string())?;
+    let Some(handle) = active.clone() else { return Ok("none"); };
+    Ok(if end_worker_if_idle(workers, &mut active, &handle, Duration::ZERO) { "unloaded" } else { "busy" })
+}
 /// Returns true once when a cancel request arrived before generation started, for example during a memory recall.
 fn take_cancelled_before_start(workers: &LlmWorkerState, request_id: &str) -> bool { workers.cancelled_before_start.lock().map(|mut cancelled| cancelled.remove(request_id)).unwrap_or(false) }
 /// Registers a generation unless a cancel arrived first. Lock order is always `pending`, then `cancelled_before_start`,
@@ -566,23 +607,24 @@ fn spawn_worker(app: &AppHandle, workers: &LlmWorkerState, model_path: PathBuf) 
           let mut reader = reader; let mut line = String::new();
           loop { line.clear(); let read = match reader.read_line(&mut line) { Ok(read) => read, Err(_) => break }; if read == 0 { break; } let trimmed = line.trim(); if !trimmed.is_empty() { dispatch_worker_line(&app, &pending, trimmed); } }
           if let Ok(mut guard) = pending.lock() { for (_, sender) in guard.drain() { let _ = sender.send(WorkerEvent::Error("Der lokale Schreib-Worker wurde unerwartet beendet.".into())); } }
-          if let Ok(mut guard) = active.lock() { if guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false) { *guard = None; } }
+          // Emit under the `active` lock, in the same order as the state change. A newer worker keeps the "loaded" state.
+          if let Ok(mut guard) = active.lock() {
+              if guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false) { *guard = None; }
+              if guard.is_none() { let _ = app.emit("text-model-unloaded", ()); }
+          }
       });
     }
-    { let active = workers.active.clone(); let handle = handle.clone();
+    { let active = workers.active.clone(); let handle = handle.clone(); let workers = workers.clone();
       thread::spawn(move || loop {
           thread::sleep(Duration::from_secs(30));
           let Ok(guard) = active.lock() else { break }; let still_active = guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false); drop(guard);
           if !still_active { break; }
-          if handle.last_used.lock().map(|instant| instant.elapsed()).unwrap_or_default() >= LLM_IDLE_TIMEOUT {
-              if let Ok(mut guard) = active.lock() { if guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false) { *guard = None; } }
-              // Hard-kill only, see comment above: avoids the ggml Metal exit-time crash.
-              let _ = handle.child.lock().map(|mut child| child.kill());
-              break;
-          }
+          // Hard-kill only, see comment above: avoids the ggml Metal exit-time crash.
+          if unload_if_idle(&workers, &handle, workers.idle_timeout()) { break; }
       });
     }
     *guard = Some(handle.clone());
+    let _ = app.emit("text-model-loaded", ());
     Ok(handle)
 }
 
@@ -634,6 +676,9 @@ fn generate_local(app: &AppHandle, workers: &LlmWorkerState, request_id: &str, m
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Err("Verbindung zum lokalen Schreib-Worker wurde unterbrochen.".into()),
         }
     };
+    // Count the idle time from the end of the generation, so a slow generation does not use up the idle time.
+    // Set it before the request leaves `pending`, so the idle check never sees a stale time without a request.
+    if let Ok(mut last_used) = handle.last_used.lock() { *last_used = Instant::now(); }
     // Always clear the sender, including cancellation, timeout, and worker failure.
     if let Ok(mut pending) = workers.pending.lock() { pending.remove(request_id); }
     result?;
@@ -783,6 +828,22 @@ async fn benchmark_models(app: AppHandle, workers: State<'_, LlmWorkerState>) ->
         append_diagnostic_log(&app, &benchmark_log_line(&report));
         Ok(report)
     }).await.map_err(|e| format!("Benchmark fehlgeschlagen: {e}"))?
+}
+
+/// Ends the idle text model worker so its memory is free. Returns "unloaded", "busy" or "none".
+/// Runs in a blocking task: `spawn_worker` holds the `active` lock during a model load, and the UI thread must not wait for it.
+#[tauri::command]
+async fn unload_text_model(workers: State<'_, LlmWorkerState>) -> Result<&'static str, String> {
+    let workers = workers.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || unload_now(&workers)).await.map_err(|e| format!("Entladen fehlgeschlagen: {e}"))?
+}
+
+/// Sets the idle time of the text model worker. Accepts 1, 5 or 15 minutes.
+#[tauri::command]
+fn set_text_model_idle_minutes(workers: State<LlmWorkerState>, minutes: u64) -> Result<(), String> {
+    let timeout = llm_idle_timeout(minutes).ok_or("Ungültige Leerlaufzeit für das Textmodell.")?;
+    workers.idle_secs.store(timeout.as_secs(), std::sync::atomic::Ordering::SeqCst);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1173,7 +1234,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -1388,6 +1449,83 @@ mod tests {
         for bad in [&br#"{"loadMs":1,"runMs":2}"#[..], br#"{"loadMs":1,"runMs":2,"threads":"8"}"#, b"nope"] {
             assert!(parse_whisper_benchmark("m".into(), bad, 3).is_err());
         }
+    }
+
+    fn test_handle(idle: Duration) -> Arc<LlmWorkerHandle> {
+        let mut child = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("spawn cat");
+        let stdin = child.stdin.take().expect("stdin");
+        // Use a small idle time: `checked_sub` returns `None` when the system uptime is shorter than `idle`.
+        let last_used = Instant::now().checked_sub(idle).expect("the system uptime exceeds the test idle time");
+        Arc::new(LlmWorkerHandle { child: Mutex::new(child), stdin: Mutex::new(stdin), model_path: PathBuf::from("m.gguf"), last_used: Mutex::new(last_used) })
+    }
+
+    #[test]
+    fn idle_check_ends_the_worker_after_the_set_time_only() {
+        let workers = LlmWorkerState::default();
+        let handle = test_handle(Duration::from_secs(2));
+        *workers.active.lock().unwrap() = Some(handle.clone());
+        assert!(!unload_if_idle(&workers, &handle, Duration::from_secs(900)));
+        assert!(workers.active.lock().unwrap().is_some());
+        assert!(unload_if_idle(&workers, &handle, Duration::from_secs(1)));
+        assert!(workers.active.lock().unwrap().is_none());
+        assert!(handle.child.lock().unwrap().try_wait().expect("wait").is_some());
+    }
+
+    #[test]
+    fn idle_check_keeps_the_worker_during_a_pending_request() {
+        let workers = LlmWorkerState::default();
+        let handle = test_handle(Duration::from_secs(2));
+        *workers.active.lock().unwrap() = Some(handle.clone());
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        workers.pending.lock().unwrap().insert("r1".into(), sender);
+        assert!(!unload_if_idle(&workers, &handle, Duration::ZERO));
+        assert!(workers.active.lock().unwrap().is_some());
+        assert!(handle.child.lock().unwrap().try_wait().expect("wait").is_none());
+        workers.pending.lock().unwrap().clear();
+        workers.preparing.lock().unwrap().insert("r2".into());
+        assert!(!unload_if_idle(&workers, &handle, Duration::ZERO));
+        workers.preparing.lock().unwrap().clear();
+        assert!(unload_if_idle(&workers, &handle, Duration::ZERO));
+    }
+
+    #[test]
+    fn idle_check_keeps_the_worker_during_the_benchmark_and_for_a_replaced_handle() {
+        let workers = LlmWorkerState::default();
+        let handle = test_handle(Duration::from_secs(2));
+        *workers.active.lock().unwrap() = Some(handle.clone());
+        workers.benchmarking.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!unload_if_idle(&workers, &handle, Duration::ZERO));
+        workers.benchmarking.store(false, std::sync::atomic::Ordering::SeqCst);
+        let newer = test_handle(Duration::from_secs(2));
+        *workers.active.lock().unwrap() = Some(newer.clone());
+        assert!(!unload_if_idle(&workers, &handle, Duration::ZERO));
+        assert!(newer.child.lock().unwrap().try_wait().expect("wait").is_none());
+        assert!(workers.active.lock().unwrap().as_ref().map(|current| Arc::ptr_eq(current, &newer)).unwrap_or(false));
+        let _ = handle.child.lock().map(|mut child| { let _ = child.kill(); child.wait() });
+        let _ = newer.child.lock().map(|mut child| { let _ = child.kill(); child.wait() });
+    }
+
+    #[test]
+    fn unload_now_reports_none_busy_and_unloaded() {
+        let workers = LlmWorkerState::default();
+        assert_eq!(unload_now(&workers).unwrap(), "none");
+        let handle = test_handle(Duration::ZERO);
+        *workers.active.lock().unwrap() = Some(handle.clone());
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        workers.pending.lock().unwrap().insert("r1".into(), sender);
+        assert_eq!(unload_now(&workers).unwrap(), "busy");
+        assert!(workers.active.lock().unwrap().is_some());
+        workers.pending.lock().unwrap().clear();
+        assert_eq!(unload_now(&workers).unwrap(), "unloaded");
+        assert!(workers.active.lock().unwrap().is_none());
+        assert_eq!(unload_now(&workers).unwrap(), "none");
+    }
+
+    #[test]
+    fn idle_timeout_accepts_only_one_five_and_fifteen_minutes() {
+        assert_eq!(LlmWorkerState::default().idle_timeout(), Duration::from_secs(300));
+        for (minutes, secs) in [(1, 60), (5, 300), (15, 900)] { assert_eq!(llm_idle_timeout(minutes), Some(Duration::from_secs(secs))); }
+        for minutes in [0, 2, 30, 300] { assert_eq!(llm_idle_timeout(minutes), None); }
     }
 
     #[test]

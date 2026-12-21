@@ -7,6 +7,9 @@ import { normalizeTerms } from "./vocabulary";
 
 export type RecordingMode = "toggle" | "pushToTalk";
 export type SilenceSeconds = 0 | 10 | 12 | 15 | 20;
+/** Minutes that the text model worker stays in memory without a request. */
+export type TextModelIdleMinutes = 1 | 5 | 15;
+export const TEXT_MODEL_IDLE_MINUTES: readonly TextModelIdleMinutes[] = [1, 5, 15];
 export type TranslationLanguage = "en" | "de" | "fr" | "es";
 export type CustomAppCommand = { phrase: string; appPath: string };
 
@@ -27,6 +30,7 @@ export type Settings = {
   audioProcessing: AudioProcessing;
   translationLanguage: TranslationLanguage;
   wifiOnlyDownloads: boolean;
+  textModelIdleMinutes: TextModelIdleMinutes;
   autoPasteEnabled: boolean;
   correctionMemoryEnabled: boolean;
   correctionMemoryUrl: string;
@@ -61,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   audioProcessing: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
   translationLanguage: "de",
   wifiOnlyDownloads: true,
+  textModelIdleMinutes: 5,
   autoPasteEnabled: true,
   correctionMemoryEnabled: false,
   correctionMemoryUrl: DEFAULT_MEMORY_URL,
@@ -89,6 +94,8 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
     loaded.autoPasteEnabled = true;
     storage.setItem(AUTOPASTE_MIGRATION_KEY, "applied");
   }
+  if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.textModelIdleMinutes))
+    loaded.textModelIdleMinutes = 5;
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);

@@ -6,6 +6,8 @@ import {
   type RecordingMode,
   type Settings,
   type SilenceSeconds,
+  type TextModelIdleMinutes,
+  TEXT_MODEL_IDLE_MINUTES,
   type TranslationLanguage,
 } from "./settings";
 import {
@@ -47,6 +49,7 @@ export const TRANSFER_KEYS = [
   "audioProcessing",
   "translationLanguage",
   "wifiOnlyDownloads",
+  "textModelIdleMinutes",
   "autoPasteEnabled",
   "preRollEnabled",
   "recordingSoundEnabled",
@@ -174,6 +177,9 @@ export function parseSettingsImport(text: string): SettingsImportResult {
       oneOf<TranslationLanguage>(raw.translationLanguage, ["en", "de", "fr", "es"]) ??
       defaults.translationLanguage,
     wifiOnlyDownloads: bool(raw.wifiOnlyDownloads, defaults.wifiOnlyDownloads),
+    textModelIdleMinutes:
+      oneOf<TextModelIdleMinutes>(raw.textModelIdleMinutes, TEXT_MODEL_IDLE_MINUTES) ??
+      defaults.textModelIdleMinutes,
     autoPasteEnabled: bool(raw.autoPasteEnabled, defaults.autoPasteEnabled),
     preRollEnabled: bool(raw.preRollEnabled, defaults.preRollEnabled),
     recordingSoundEnabled: bool(raw.recordingSoundEnabled, defaults.recordingSoundEnabled),

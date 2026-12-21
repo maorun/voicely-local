@@ -58,6 +58,13 @@ describe("loadSettings", () => {
     expect(settings.preRollEnabled).toBe(false);
   });
 
+  it("falls back to 5 minutes for an invalid text model idle time", () => {
+    const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ textModelIdleMinutes: 7 }) });
+    expect(loadSettings(storage).textModelIdleMinutes).toBe(5);
+    const kept = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ textModelIdleMinutes: 15 }) });
+    expect(loadSettings(kept).textModelIdleMinutes).toBe(15);
+  });
+
   it("forces auto-paste on once and records the migration", () => {
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ autoPasteEnabled: false }) });
     expect(loadSettings(storage).autoPasteEnabled).toBe(true);
