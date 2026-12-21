@@ -19,6 +19,8 @@ type WorkspaceViewProps = {
   retainCorrection: (current: string) => void;
   rewrite: (action: RewriteAction | UserAction) => void;
   cancelRewrite: () => void;
+  canUndoRewrite: boolean;
+  undoRewrite: () => void;
   autoPaste: () => void;
   copy: () => void;
 };
@@ -41,6 +43,8 @@ export default function WorkspaceView({
   retainCorrection,
   rewrite,
   cancelRewrite,
+  canUndoRewrite,
+  undoRewrite,
   autoPaste,
   copy,
 }: WorkspaceViewProps) {
@@ -145,6 +149,11 @@ export default function WorkspaceView({
           {rewriting && (
             <button className="cancel-rewrite" onClick={cancelRewrite}>
               Umformulieren abbrechen
+            </button>
+          )}
+          {canUndoRewrite && !rewriting && (
+            <button className="undo-rewrite" onClick={undoRewrite}>
+              Rückgängig
             </button>
           )}
           {modelWarming && !rewriting && (

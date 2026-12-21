@@ -26,15 +26,6 @@ No open entry.
 
 ## Priority 2
 
-### Undo a finished rewrite action
-
-- **Rank:** Feature model. Total 31/40 (dictation 7, privacy 9, harmony 8, safety 7). Effort S. Estimate.
-- **Area:** feature, llm, ui.
-- **Location:** `src/hooks/useDictation.ts`, `src/views/WorkspaceView.tsx`.
-- **Problem:** The app keeps the original text only until the streamed rewrite completes. After a weak result, for example a too short summary, the user cannot get the original text back.
-- **Goal:** Keep the text from before the last completed rewrite in memory. Show an undo button until the next edit, dictation or rewrite. Do not write this text to the history or to `localStorage`.
-- **Acceptance test:** A test runs a rewrite, clicks undo and expects the original text in the editor. A new dictation removes the undo button.
-
 ### Insert a dictation at the editor cursor
 
 - **Rank:** Feature model. Total 26/40 (dictation 6, privacy 9, harmony 6, safety 5). Effort S. Estimate.

@@ -362,6 +362,10 @@ button:disabled {
   color: var(--danger-text);
   background: var(--danger-bg);
 }
+.rewrite-actions .undo-rewrite {
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
 .editor footer {
   border-top: 1px solid var(--border);
   padding-top: 13px;

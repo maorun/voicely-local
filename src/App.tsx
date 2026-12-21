@@ -186,6 +186,8 @@ export default function App() {
         retainCorrection={memory.retainCorrection}
         rewrite={dictation.rewrite}
         cancelRewrite={dictation.cancelRewrite}
+        canUndoRewrite={dictation.canUndoRewrite}
+        undoRewrite={dictation.undoRewrite}
         autoPaste={dictation.autoPaste}
         copy={dictation.copy}
       />
