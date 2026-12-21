@@ -39,15 +39,6 @@ No open entry.
 - **Goal:** Add a maximum recording length (default 10 minutes, user-configurable). Show a warning in the overlay 30 seconds before the limit, then stop and transcribe the recording.
 - **Acceptance test:** A test with a fake clock stops the recording at the limit and transcribes it. The overlay shows the warning 30 seconds before the stop.
 
-### Delete all local data in one action
-
-- **Rank:** Feature model. Total 22/40 (dictation 2, privacy 10, harmony 6, safety 4). Effort M. Estimate.
-- **Area:** privacy, settings.
-- **Location:** `src/views/SettingsView.tsx`, `src/history.ts` (`clearHistory`), `src/settings.ts`, `src-tauri/src/lib.rs` (`clear_diagnostic_log`, `text_models_dir`, `whisper_models_dir`).
-- **Problem:** A user must clear the history, the diagnostics, the settings and each downloaded model in different views. The user cannot see when all local data is gone.
-- **Goal:** Add the action "Alle lokalen Daten löschen" with a confirmation dialog. Remove the history, the settings, the diagnostics log, the downloaded models, the `.part` files and the verification markers. Keep the bundled Whisper Small model, and restart the onboarding.
-- **Acceptance test:** A Rust unit test on a temporary directory removes each model file, each `.part` file and each marker. After the action, the app shows the onboarding and an empty history.
-
 ## Priority 4
 
 ### Sign the release with Developer ID and notarize it

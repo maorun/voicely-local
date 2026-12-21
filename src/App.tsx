@@ -1,4 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { type AudioProcessing } from "./audio";
 import Onboarding from "./Onboarding";
@@ -19,6 +20,7 @@ import { useTrayIntegration } from "./hooks/useTrayIntegration";
 import { pasteLastEntry } from "./trayState";
 import { useVocabulary } from "./hooks/useVocabulary";
 import { useVoiceCommands } from "./hooks/useVoiceCommands";
+import { clearLocalStorageData, runDeleteAllData } from "./localData";
 import type { Settings } from "./settings";
 import type { ShortcutState } from "./shortcuts";
 import DiagnosticsView from "./views/DiagnosticsView";
@@ -141,6 +143,15 @@ export default function App() {
     stop: dictation.stop,
     toggleRecording: dictation.toggleRecording,
   });
+  // Delete the model files and the log natively, then clear the stored data and reload. The reload shows the onboarding with default settings and an empty history.
+  async function deleteAllData() {
+    const error = await runDeleteAllData({
+      deleteNative: () => invoke("delete_all_local_data"),
+      clearStorage: () => void clearLocalStorageData(),
+      reload: () => window.location.reload(),
+    });
+    if (error !== null) setStatus(error);
+  }
   return (
     <main>
       {onboarding && (
@@ -219,6 +230,8 @@ export default function App() {
         vocabulary={vocabulary}
         retention={history}
         raw={raw}
+        onDeleteAllData={deleteAllData}
+        deleteAllDataBlocked={recording || recordingCommand || busy || rewriting}
         onRestartOnboarding={() => {
           localStorage.removeItem(ONBOARDING_KEY);
           setOnboarding(true);

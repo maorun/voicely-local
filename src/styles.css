@@ -724,6 +724,24 @@ button:disabled {
   border-color: var(--accent-line);
   background: var(--accent-wash);
 }
+.delete-all-data {
+  display: block;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--danger-text);
+  border-radius: 5px;
+  padding: 8px 10px;
+  font: 600 10px "DM Mono";
+  cursor: pointer;
+  margin: 8px 0 14px;
+}
+.delete-all-data:hover:not(:disabled) {
+  border-color: var(--danger-text);
+}
+.delete-all-data:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .dictionary {
   display: block;
   font-size: 11px;
