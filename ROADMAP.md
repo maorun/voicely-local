@@ -46,15 +46,6 @@ No open entry.
 - **Goal:** Add a maximum recording length (default 10 minutes, user-configurable). Show a warning in the overlay 30 seconds before the limit, then stop and transcribe the recording.
 - **Acceptance test:** A test with a fake clock stops the recording at the limit and transcribes it. The overlay shows the warning 30 seconds before the stop.
 
-### Test the microphone level in the onboarding
-
-- **Rank:** Feature model. Total 25/40 (dictation 5, privacy 8, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** onboarding, audio, ui.
-- **Location:** `src/Onboarding.tsx`, `src/audio.ts`, `src/styles.css`.
-- **Problem:** The onboarding asks for the microphone permission, but it does not show the input level. A user with a muted or wrong input device sees the fault only at the first failed dictation.
-- **Goal:** Show a live level meter and the selected input device after the permission step. Show a hint when the level stays below the speech threshold for 5 seconds. Stop the stream when the step ends.
-- **Acceptance test:** A test with a fake capture shows the meter and the hint for a silent stream. Leaving the step stops each track of the stream.
-
 ### Set the idle time of the text model worker
 
 - **Rank:** Feature model. Total 24/40 (dictation 4, privacy 7, harmony 7, safety 6). Effort S. Estimate.

@@ -81,6 +81,9 @@ function concatenate(parts: Float32Array[]) {
 const SPEECH_WINDOW_SAMPLES = SAMPLE_RATE / 10;
 /** A window counts as sound when its RMS exceeds this value. Room noise after noise suppression stays below it. */
 const SPEECH_WINDOW_RMS = 0.012;
+/** Level mapping of `onLevel`: the RMS below the floor maps to 0, and the gain scales the rest to 0..1. */
+const LEVEL_FLOOR = 0.008;
+const LEVEL_GAIN = 10;
 /** Whisper invents a sentence for silence, so at least this many loud windows (200 ms) must exist before transcription. */
 const SPEECH_MIN_WINDOWS = 2;
 
@@ -187,7 +190,10 @@ export async function openCapture(
     frames.push(samples);
     let energy = 0;
     for (const sample of samples) energy += sample * sample;
-    const normalized = Math.min(1, Math.max(0, (Math.sqrt(energy / samples.length) - 0.008) * 10));
+    const normalized = Math.min(
+      1,
+      Math.max(0, (Math.sqrt(energy / samples.length) - LEVEL_FLOOR) * LEVEL_GAIN),
+    );
     smoothedLevel = smoothedLevel * 0.72 + normalized * 0.28;
     onLevel(smoothedLevel);
   };
@@ -248,6 +254,124 @@ export async function openCapture(
       };
     },
   };
+}
+
+/** Level on the 0..1 scale of `onLevel` that equals the speech threshold of `containsSpeech`. */
+export const SPEECH_LEVEL = (SPEECH_WINDOW_RMS - LEVEL_FLOOR) * LEVEL_GAIN;
+/** The microphone test shows a hint after this time without a level above the speech threshold. */
+export const MIC_TEST_SILENCE_MS = 5_000;
+
+export type MicTest = { stop: () => Promise<void> };
+
+/**
+ * Open the microphone only to show its level. Nothing is stored or transcribed.
+ * `onQuiet(true)` fires when the level stays below the speech threshold for `silenceMs`.
+ * `stop` ends the recording and stops each track of the stream.
+ */
+export async function startMicTest(
+  onLevel: (level: number) => void,
+  onQuiet: (quiet: boolean) => void,
+  deviceId = "default",
+  processing?: AudioProcessing,
+  silenceMs = MIC_TEST_SILENCE_MS,
+  open: typeof openCapture = openCapture,
+): Promise<MicTest> {
+  const capture = await open(deviceId, processing);
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const armTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!stopped) onQuiet(true);
+    }, silenceMs);
+  };
+  armTimer();
+  let recording: Recording;
+  try {
+    recording = capture.begin(
+      () => undefined,
+      (level) => {
+        if (stopped) return;
+        onLevel(level);
+        if (level >= SPEECH_LEVEL) {
+          onQuiet(false);
+          armTimer();
+        }
+      },
+      // A lost device also counts as quiet.
+      () => {
+        if (!stopped) onQuiet(true);
+      },
+    );
+  } catch (error) {
+    clearTimeout(timer);
+    await capture.close();
+    throw error;
+  }
+  return {
+    stop: async () => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(timer);
+      await recording.discard();
+    },
+  };
+}
+
+export type MicTestHandlers = {
+  onLevel: (level: number) => void;
+  onQuiet: (quiet: boolean) => void;
+  onError: () => void;
+};
+
+/**
+ * Start a microphone test and return its cleanup. A cleanup that runs before the stream opens
+ * stops the stream as soon as it opens. The cleanup also clears the level and the hint.
+ * A new test overlaps the old one only for the time that the old stream needs to close.
+ */
+export function watchMicTest(
+  handlers: MicTestHandlers,
+  deviceId = "default",
+  processing?: AudioProcessing,
+  start: typeof startMicTest = startMicTest,
+): () => void {
+  let cancelled = false;
+  let test: MicTest | undefined;
+  start(
+    (level) => !cancelled && handlers.onLevel(level),
+    (quiet) => !cancelled && handlers.onQuiet(quiet),
+    deviceId,
+    processing,
+  )
+    .then((started) => {
+      if (cancelled) void started.stop().catch(() => undefined);
+      else test = started;
+    })
+    .catch(() => {
+      if (!cancelled) {
+        handlers.onLevel(0);
+        handlers.onError();
+      }
+    });
+  return () => {
+    cancelled = true;
+    handlers.onLevel(0);
+    handlers.onQuiet(false);
+    void test?.stop().catch(() => undefined);
+  };
+}
+
+/** Decide what the primary button of the microphone step does. */
+export const microphoneStepAction = (permission: string): "continue" | "request" =>
+  permission === "granted" ? "continue" : "request";
+
+/** Name the selected input device for the microphone test. */
+export function describeInput(
+  devices: { deviceId: string; label: string }[],
+  deviceId: string,
+): string {
+  const match = deviceId === "default" ? undefined : devices.find((d) => d.deviceId === deviceId);
+  return match?.label || "Standard-Eingang des Systems";
 }
 
 /** Start a recording. Pass an idle `capture` to include its pre-roll; otherwise a fresh stream opens. */

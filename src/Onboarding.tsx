@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { describeInput, microphoneStepAction, type AudioProcessing } from "./audio";
+import { useMicTest } from "./hooks/useMicTest";
+import MicLevelMeter from "./MicLevelMeter";
 
 type DownloadProgress = { modelId: string; downloadedBytes: number; totalBytes?: number };
 
@@ -15,6 +18,9 @@ type TextModel = {
 type Props = {
   microphonePermission: string;
   onRequestMicrophone: () => Promise<void>;
+  microphones: { deviceId: string; label: string }[];
+  microphoneId: string;
+  audioProcessing: AudioProcessing;
   accessibilityGranted: boolean;
   onRequestAccessibility: () => Promise<boolean>;
   recordingMode: "toggle" | "pushToTalk";
@@ -37,6 +43,9 @@ type Props = {
 export default function Onboarding({
   microphonePermission,
   onRequestMicrophone,
+  microphones,
+  microphoneId,
+  audioProcessing,
   accessibilityGranted,
   onRequestAccessibility,
   recordingMode,
@@ -90,6 +99,12 @@ export default function Onboarding({
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [modelAction]);
+  // The test runs only while the microphone step is open. Leaving the step stops the stream.
+  const micTest = useMicTest(
+    step === 1 && microphonePermission === "granted",
+    microphoneId,
+    audioProcessing,
+  );
   const labels = [
     "Willkommen",
     "Mikrofon",
@@ -156,11 +171,31 @@ export default function Onboarding({
                 ? "Der Mikrofonzugriff ist erteilt. Du kannst jederzeit mit lokalen Diktaten beginnen."
                 : "Voicely benötigt das Mikrofon ausschließlich für deine lokalen Diktate. Die Freigabe kannst du später in macOS widerrufen."}
             </p>
+            {microphonePermission === "granted" && (
+              <div className="mic-test">
+                <p className="mic-test-device">
+                  Eingang: <strong>{describeInput(microphones, microphoneId)}</strong>
+                </p>
+                <MicLevelMeter level={micTest.level} />
+                {micTest.error ? (
+                  <p className="mic-test-hint" role="alert">
+                    Das Mikrofon lässt sich nicht öffnen. Prüfe das Eingabegerät.
+                  </p>
+                ) : micTest.quiet ? (
+                  <p className="mic-test-hint" role="alert">
+                    Kein Signal. Prüfe, ob das Mikrofon stummgeschaltet ist und ob der richtige
+                    Eingang gewählt ist. Sprich zum Testen einen Satz.
+                  </p>
+                ) : (
+                  <p className="mic-test-hint">Sprich einen Satz. Die Balken zeigen den Pegel.</p>
+                )}
+              </div>
+            )}
             <button
               className="onboarding-primary"
               onClick={async () => {
-                await onRequestMicrophone();
-                next();
+                if (microphoneStepAction(microphonePermission) === "continue") next();
+                else await onRequestMicrophone();
               }}
             >
               {microphonePermission === "granted" ? "Weiter" : "Mikrofon erlauben"}

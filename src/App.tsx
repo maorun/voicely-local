@@ -146,6 +146,9 @@ export default function App() {
         <Onboarding
           microphonePermission={microphone.microphonePermission}
           onRequestMicrophone={microphone.requestMicrophonePermission}
+          microphones={microphone.microphones}
+          microphoneId={settings.microphoneId}
+          audioProcessing={settings.audioProcessing}
           accessibilityGranted={systemStatus?.accessibilityGranted ?? false}
           onRequestAccessibility={engine.requestAccessibilityPermission}
           recordingMode={settings.recordingMode}

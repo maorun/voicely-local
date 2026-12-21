@@ -1514,3 +1514,23 @@ legend {
   margin-top: 12px;
   flex-wrap: wrap;
 }
+.mic-test {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.mic-test-device,
+.mic-test-hint {
+  margin: 0;
+  font-size: 13px;
+}
+.mic-test-meter {
+  width: 100%;
+  gap: 4px;
+}
+.mic-test-meter .level-bar {
+  width: 6px;
+}
+.mic-test-hint[role="alert"] {
+  color: var(--danger-text, var(--text));
+}
