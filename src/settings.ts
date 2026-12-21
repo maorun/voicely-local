@@ -32,6 +32,8 @@ export type Settings = {
   wifiOnlyDownloads: boolean;
   textModelIdleMinutes: TextModelIdleMinutes;
   autoPasteEnabled: boolean;
+  /** A new dictation goes to the editor cursor and keeps the earlier text. Off replaces the editor text. */
+  insertAtCursorEnabled: boolean;
   correctionMemoryEnabled: boolean;
   correctionMemoryUrl: string;
   preRollEnabled: boolean;
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wifiOnlyDownloads: true,
   textModelIdleMinutes: 5,
   autoPasteEnabled: true,
+  insertAtCursorEnabled: false,
   correctionMemoryEnabled: false,
   correctionMemoryUrl: DEFAULT_MEMORY_URL,
   preRollEnabled: false,

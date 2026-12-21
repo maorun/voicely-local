@@ -1,3 +1,4 @@
+import type { TextSelection } from "../insertAtCursor";
 import type { RewriteAction } from "../hooks/useDictation";
 import type { Settings, TranslationLanguage } from "../settings";
 import type { UserAction } from "../userActions";
@@ -14,6 +15,7 @@ type WorkspaceViewProps = {
   shortcut: boolean;
   text: string;
   setText: (text: string) => void;
+  setSelection: (selection: TextSelection | null) => void;
   toggleRecording: () => Promise<void>;
   toggleShortcut: () => Promise<void>;
   retainCorrection: (current: string) => void;
@@ -38,6 +40,7 @@ export default function WorkspaceView({
   shortcut,
   text,
   setText,
+  setSelection,
   toggleRecording,
   toggleShortcut,
   retainCorrection,
@@ -115,8 +118,21 @@ export default function WorkspaceView({
         </div>
         <textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={(e) => retainCorrection(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSelection({ start: e.target.selectionStart, end: e.target.selectionEnd });
+          }}
+          onSelect={(e) =>
+            setSelection({
+              start: e.currentTarget.selectionStart,
+              end: e.currentTarget.selectionEnd,
+            })
+          }
+          onBlur={(e) => {
+            // A selection must not stay armed while the editor has no focus. The next dictation would replace it.
+            setSelection({ start: e.target.selectionEnd, end: e.target.selectionEnd });
+            retainCorrection(e.target.value);
+          }}
           placeholder="Dein aufbereiteter Text erscheint hier …"
         />
         <div className="rewrite-actions">

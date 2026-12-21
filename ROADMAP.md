@@ -26,14 +26,7 @@ No open entry.
 
 ## Priority 2
 
-### Insert a dictation at the editor cursor
-
-- **Rank:** Feature model. Total 26/40 (dictation 6, privacy 9, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** feature, ui, settings.
-- **Location:** `src/hooks/useDictation.ts` (`setText`), `src/views/WorkspaceView.tsx`, `src/settings.ts`.
-- **Problem:** A new dictation replaces the complete editor text. A user who writes a long text in several dictations loses the earlier parts when auto-paste is off.
-- **Goal:** Add the setting "Diktat an Cursor einfügen" (off by default). When it is on, insert the polished text at the cursor position of the editor, with one space between the words.
-- **Acceptance test:** A unit test of the insert function puts "Welt" into "Hallo |!" and expects "Hallo Welt!". With the setting off, the editor holds only the new dictation.
+No open entry.
 
 ## Priority 3
 

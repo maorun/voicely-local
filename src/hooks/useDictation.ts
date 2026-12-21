@@ -34,6 +34,7 @@ import {
 } from "../dictationPhase";
 import { disposeWhenUnmounted } from "../events";
 import type { DictationEntry } from "../history";
+import { applyDictation, editorHoldsOnlyDictation, type TextSelection } from "../insertAtCursor";
 import { pasteTargetLabel, resolvePasteTarget } from "../pasteTarget";
 import type { Settings } from "../settings";
 import { rewriteActionArgs, type UserAction } from "../userActions";
@@ -102,6 +103,13 @@ export function useDictation({
   const playCue = useRef(createCuePlayer(() => soundEnabledRef.current, webAudioTone)).current;
   const textRef = useRef("");
   textRef.current = text;
+  // Last known cursor or selection of the editor. Memory only. A dictation by shortcut finishes while the editor has no focus.
+  const selectionRef = useRef<TextSelection | null>(null);
+  const insertEnabledRef = useRef(settings.insertAtCursorEnabled);
+  insertEnabledRef.current = settings.insertAtCursorEnabled;
+  const setSelection = useCallback((selection: TextSelection | null) => {
+    selectionRef.current = selection;
+  }, []);
   // A user edit, a history load or another outside change drops the undo state. Internal streaming uses `setTextState`.
   const sendUndoEvent = useCallback(
     (event: RewriteUndoEvent) => setRewriteUndo((current) => nextRewriteUndo(current, event)),
@@ -268,10 +276,20 @@ export function useDictation({
       dictationRunRef.current = null;
       const entryId = crypto.randomUUID();
       const createdAt = new Date().toISOString();
-      setCorrectionBaseline({ id: entryId, polished });
+      const placed = applyDictation(
+        textRef.current,
+        polished,
+        insertEnabledRef.current,
+        selectionRef.current,
+      );
+      // An insert into earlier text makes the editor text differ from the polished dictation, so no correction pair applies.
+      setCorrectionBaseline(
+        editorHoldsOnlyDictation(placed.text, polished) ? { id: entryId, polished } : null,
+      );
       setRaw(output);
       sendUndoEvent({ type: "dictation" });
-      setTextState(polished);
+      selectionRef.current = { start: placed.cursor, end: placed.cursor };
+      setTextState(placed.text);
       addHistoryItem({
         id: entryId,
         createdAt,
@@ -563,6 +581,7 @@ export function useDictation({
     rewriteCancelledRef.current = false;
     generatedWordsRef.current = 0;
     sendUndoEvent({ type: "rewrite-start" });
+    selectionRef.current = null;
     setTextState("");
     setBusy(true);
     setRewriting(true);
@@ -602,6 +621,7 @@ export function useDictation({
     if (busy || recording) return;
     const restored = undoRestoreText(rewriteUndo, textRef.current);
     if (restored === null) return;
+    selectionRef.current = null;
     setTextState(restored);
     sendUndoEvent({ type: "edit" });
     setStatus("Umformulierung rückgängig gemacht");
@@ -624,6 +644,7 @@ export function useDictation({
     setRaw,
     text,
     setText,
+    setSelection,
     recording,
     setRecording,
     busy,

@@ -58,6 +58,11 @@ describe("loadSettings", () => {
     expect(settings.preRollEnabled).toBe(false);
   });
 
+  it("keeps the insert at the cursor off by default", () => {
+    expect(DEFAULT_SETTINGS.insertAtCursorEnabled).toBe(false);
+    expect(loadSettings(fakeStorage({})).insertAtCursorEnabled).toBe(false);
+  });
+
   it("falls back to 5 minutes for an invalid text model idle time", () => {
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ textModelIdleMinutes: 7 }) });
     expect(loadSettings(storage).textModelIdleMinutes).toBe(5);
