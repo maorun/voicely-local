@@ -37,6 +37,13 @@ import type { DictationEntry } from "../history";
 import { pasteTargetLabel, resolvePasteTarget } from "../pasteTarget";
 import type { Settings } from "../settings";
 import { rewriteActionArgs, type UserAction } from "../userActions";
+import {
+  nextRewriteUndo,
+  undoRestoreText,
+  undoVisible,
+  type RewriteUndo,
+  type RewriteUndoEvent,
+} from "../rewriteUndo";
 import { polishTranscript } from "../text";
 import { dictationRequest } from "../vocabulary";
 
@@ -84,7 +91,9 @@ export function useDictation({
   setCorrectionBaseline,
 }: UseDictationOptions) {
   const [raw, setRaw] = useState("");
-  const [text, setText] = useState("");
+  const [text, setTextState] = useState("");
+  // Text from before the last completed rewrite. Memory only: no history entry and no `localStorage`.
+  const [rewriteUndo, setRewriteUndo] = useState<RewriteUndo | null>(null);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rewriting, setRewriting] = useState(false);
@@ -93,6 +102,18 @@ export function useDictation({
   const playCue = useRef(createCuePlayer(() => soundEnabledRef.current, webAudioTone)).current;
   const textRef = useRef("");
   textRef.current = text;
+  // A user edit, a history load or another outside change drops the undo state. Internal streaming uses `setTextState`.
+  const sendUndoEvent = useCallback(
+    (event: RewriteUndoEvent) => setRewriteUndo((current) => nextRewriteUndo(current, event)),
+    [],
+  );
+  const setText = useCallback(
+    (value: string) => {
+      sendUndoEvent({ type: "edit" });
+      setTextState(value);
+    },
+    [sendUndoEvent],
+  );
   // Profile of the app that was frontmost when the current dictation started. Memory only, never persisted.
   const sessionProfileRef = useRef<Promise<AppProfile | null> | null>(null);
   const recordingKindRef = useRef<"dictation" | "command" | null>(null);
@@ -113,7 +134,7 @@ export function useDictation({
           const words = event.payload.token.trim().split(/\s+/).filter(Boolean).length;
           generatedWordsRef.current += words;
           setStatus(`Schreibe lokal … ${generatedWordsRef.current} Wörter`);
-          setText((current) => current + event.payload.token);
+          setTextState((current) => current + event.payload.token);
         }
       }),
     );
@@ -246,7 +267,8 @@ export function useDictation({
       const createdAt = new Date().toISOString();
       setCorrectionBaseline({ id: entryId, polished });
       setRaw(output);
-      setText(polished);
+      sendUndoEvent({ type: "dictation" });
+      setTextState(polished);
       addHistoryItem({
         id: entryId,
         createdAt,
@@ -536,7 +558,8 @@ export function useDictation({
     rewriteRequestRef.current = requestId;
     rewriteCancelledRef.current = false;
     generatedWordsRef.current = 0;
-    setText("");
+    sendUndoEvent({ type: "rewrite-start" });
+    setTextState("");
     setBusy(true);
     setRewriting(true);
     setStatus("Lade lokales Modell …");
@@ -548,7 +571,13 @@ export function useDictation({
         memory: activeMemory,
       });
       const outcome = rewriteOutcome({ cancelled: rewriteCancelledRef.current, source, rewritten });
-      setText(outcome.text);
+      setTextState(outcome.text);
+      sendUndoEvent({
+        type: "rewrite-end",
+        cancelled: rewriteCancelledRef.current,
+        source,
+        result: outcome.text,
+      });
       setStatus(outcome.status);
     } catch (error) {
       const outcome = rewriteOutcome({
@@ -556,13 +585,22 @@ export function useDictation({
         source,
         error: error instanceof Error ? error.message : String(error),
       });
-      setText(outcome.text);
+      setTextState(outcome.text);
       setStatus(outcome.status);
     } finally {
       rewriteRequestRef.current = null;
       setRewriting(false);
       setBusy(false);
     }
+  }
+  /** Puts the text from before the last completed rewrite back into the editor. */
+  function undoRewrite() {
+    if (busy || recording) return;
+    const restored = undoRestoreText(rewriteUndo, textRef.current);
+    if (restored === null) return;
+    setTextState(restored);
+    sendUndoEvent({ type: "edit" });
+    setStatus("Umformulierung rückgängig gemacht");
   }
   async function cancelRewrite() {
     const requestId = rewriteRequestRef.current;
@@ -598,5 +636,7 @@ export function useDictation({
     pasteHistoryText,
     rewrite,
     cancelRewrite,
+    canUndoRewrite: !busy && !recording && undoVisible(rewriteUndo, text),
+    undoRewrite,
   };
 }
