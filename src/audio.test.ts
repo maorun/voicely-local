@@ -2,12 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildRecording,
   containsSpeech,
+  describeInput,
   microphoneLostStatus,
   openCapture,
   PreRollBuffer,
   PRE_ROLL_SAMPLES,
   recordWav,
   SAMPLE_RATE,
+  SPEECH_LEVEL,
+  microphoneStepAction,
+  startMicTest,
+  watchMicTest,
 } from "./audio";
 
 const frames = (seconds: number, value: number, frameSize = 4_000) =>
@@ -358,5 +363,141 @@ describe("microphoneLostStatus", () => {
   it("setzt den Hinweis einmal vor den Endstatus", () => {
     expect(microphoneLostStatus("Fertig")).toBe("Mikrofon getrennt — Fertig");
     expect(microphoneLostStatus("Mikrofon getrennt — Fertig")).toBe("Mikrofon getrennt — Fertig");
+  });
+});
+
+describe("startMicTest", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("zeigt den Pegel und meldet nach 5 Sekunden Stille einen Hinweis", async () => {
+    vi.useFakeTimers();
+    const { feed } = stubAudio();
+    const levels: number[] = [];
+    const quiet: boolean[] = [];
+
+    await startMicTest(
+      (level) => levels.push(level),
+      (value) => quiet.push(value),
+    );
+    feed(0, 3);
+    vi.advanceTimersByTime(4_999);
+    expect(quiet).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(levels).toEqual([0, 0, 0]);
+    expect(quiet).toEqual([true]);
+  });
+
+  it("nimmt den Hinweis zurück, sobald der Pegel die Sprachschwelle erreicht", async () => {
+    vi.useFakeTimers();
+    const { feed } = stubAudio();
+    const levels: number[] = [];
+    const quiet: boolean[] = [];
+
+    await startMicTest(
+      (level) => levels.push(level),
+      (value) => quiet.push(value),
+    );
+    vi.advanceTimersByTime(5_000);
+    feed(0.5, 4);
+
+    expect(quiet[0]).toBe(true);
+    expect(quiet[quiet.length - 1]).toBe(false);
+    expect(Math.max(...levels)).toBeGreaterThanOrEqual(SPEECH_LEVEL);
+  });
+
+  it("stoppt beim Beenden jede Spur und meldet keinen Hinweis mehr", async () => {
+    vi.useFakeTimers();
+    const { track, context, feed } = stubAudio();
+    const quiet: boolean[] = [];
+    const levels: number[] = [];
+
+    const test = await startMicTest(
+      (level) => levels.push(level),
+      (value) => quiet.push(value),
+    );
+    feed(0.5, 3);
+    const levelCount = levels.length;
+    const quietCount = quiet.length;
+    await test.stop();
+    vi.advanceTimersByTime(10_000);
+    feed(0.5, 3);
+
+    expect(levelCount).toBe(3);
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(context.state).toBe("closed");
+    expect(levels).toHaveLength(levelCount);
+    expect(quiet).toHaveLength(quietCount);
+    expect(quiet).not.toContain(true);
+  });
+});
+
+describe("describeInput", () => {
+  const devices = [{ deviceId: "a1", label: "USB-Headset" }];
+
+  it("nennt das gewählte Gerät oder den Standard-Eingang", () => {
+    expect(describeInput(devices, "a1")).toBe("USB-Headset");
+    expect(describeInput(devices, "default")).toBe("Standard-Eingang des Systems");
+    expect(describeInput(devices, "missing")).toBe("Standard-Eingang des Systems");
+  });
+});
+
+describe("watchMicTest", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const handlers = () => ({ onLevel: vi.fn(), onQuiet: vi.fn(), onError: vi.fn() });
+
+  it("stoppt eine Spur, die erst nach dem Aufräumen öffnet", async () => {
+    const { track } = stubAudio();
+    const cleanup = watchMicTest(handlers());
+    cleanup();
+    await vi.waitFor(() => expect(track.stop).toHaveBeenCalledTimes(1));
+  });
+
+  it("stoppt die Spur beim Aufräumen und setzt Pegel und Hinweis zurück", async () => {
+    vi.useFakeTimers();
+    const { track } = stubAudio();
+    const h = handlers();
+    const cleanup = watchMicTest(h);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.onQuiet).toHaveBeenLastCalledWith(true);
+
+    cleanup();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(h.onLevel).toHaveBeenLastCalledWith(0);
+    expect(h.onQuiet).toHaveBeenLastCalledWith(false);
+  });
+
+  it("meldet einen Fehler, wenn das Mikrofon sich nicht öffnen lässt", async () => {
+    const h = handlers();
+    watchMicTest(h, "default", undefined, async () => {
+      throw new Error("denied");
+    });
+    await vi.waitFor(() => expect(h.onError).toHaveBeenCalledTimes(1));
+  });
+
+  it("meldet keinen Fehler nach dem Aufräumen", async () => {
+    const h = handlers();
+    const cleanup = watchMicTest(h, "default", undefined, async () => {
+      throw new Error("denied");
+    });
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.onError).not.toHaveBeenCalled();
+  });
+});
+
+describe("microphoneStepAction", () => {
+  it("geht nur bei erteilter Freigabe weiter", () => {
+    expect(microphoneStepAction("granted")).toBe("continue");
+    for (const permission of ["prompt", "denied", "unsupported"])
+      expect(microphoneStepAction(permission)).toBe("request");
   });
 });
