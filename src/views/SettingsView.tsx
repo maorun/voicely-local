@@ -16,6 +16,7 @@ import type { RecordingMode, Settings, SilenceSeconds } from "../settings";
 import type { ProcessingLevel } from "../text";
 import { removeTerm, WHISPER_PROMPT_MAX_CHARS } from "../vocabulary";
 import VoiceCommandsSettings from "../VoiceCommandsSettings";
+import { DELETE_ALL_DATA_CONFIRMATION } from "../localData";
 import ModelManager from "./ModelManager";
 
 type SettingsViewProps = {
@@ -39,6 +40,8 @@ type SettingsViewProps = {
   >;
   raw: string;
   onRestartOnboarding: () => void;
+  onDeleteAllData: () => Promise<void>;
+  deleteAllDataBlocked: boolean;
 };
 
 /** Shows the settings panels: voice commands, models, permissions, language and privacy. */
@@ -60,6 +63,8 @@ export default function SettingsView({
   retention,
   raw,
   onRestartOnboarding,
+  onDeleteAllData,
+  deleteAllDataBlocked,
 }: SettingsViewProps) {
   const {
     commandShortcutDraft,
@@ -591,6 +596,15 @@ export default function SettingsView({
             {settingsTransfer.transferMessage}
           </p>
         )}
+        <button
+          className="delete-all-data"
+          onClick={() => {
+            if (confirm(DELETE_ALL_DATA_CONFIRMATION)) void onDeleteAllData();
+          }}
+          disabled={deleteAllDataBlocked}
+        >
+          Alle lokalen Daten löschen
+        </button>
       </details>
       {raw && (
         <details>

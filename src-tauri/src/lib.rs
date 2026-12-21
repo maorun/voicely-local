@@ -248,10 +248,12 @@ fn bundled_model_path(app: &AppHandle) -> Result<PathBuf, String> {
     if !path.is_file() { return Err("Das integrierte Sprachmodell fehlt. Bitte die App erneut installieren.".into()); }
     Ok(path)
 }
+/// Bundle identifier of the first app versions. Their data directory holds legacy text models.
+const LEGACY_BUNDLE_ID: &str = "com.example.voicelylocal";
 fn migrate_legacy_text_models(current_root: &std::path::Path, current_models: &std::path::Path) {
     #[cfg(target_os = "macos")]
     if let Some(home) = std::env::var_os("HOME") {
-        let legacy_root = PathBuf::from(home).join("Library/Application Support/com.example.voicelylocal");
+        let legacy_root = PathBuf::from(home).join("Library/Application Support").join(LEGACY_BUNDLE_ID);
         let legacy_models = legacy_root.join("text-models");
         let current_empty = !current_models.exists() || fs::read_dir(current_models).map(|mut entries| entries.next().is_none()).unwrap_or(false);
         // Migrate only into an empty new store; never overwrite a newer partial or
@@ -549,6 +551,66 @@ async fn import_settings_file(app: AppHandle) -> Result<Option<String>, String> 
 }
 #[tauri::command]
 fn clear_diagnostic_log(app: AppHandle) { if let Ok(cache) = app.path().app_cache_dir() { let _ = fs::remove_file(cache.join("diagnostics.log")); } }
+
+/// Removes `path` and everything below it. A missing path counts as success.
+fn remove_dir_if_present(path: &std::path::Path) -> Result<(), String> {
+    match fs::remove_dir_all(path) { Ok(()) => Ok(()), Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(error) => Err(format!("Lokale Daten konnten nicht gelöscht werden: {error}")) }
+}
+/// Removes `path`. A missing file counts as success.
+fn remove_file_if_present(path: &std::path::Path) -> Result<(), String> {
+    match fs::remove_file(path) { Ok(()) => Ok(()), Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(error) => Err(format!("Lokale Daten konnten nicht gelöscht werden: {error}")) }
+}
+/// Removes the downloaded text models, the downloaded Whisper models, each `.part` file, each verification marker,
+/// both active-model files, the diagnostics log and each leftover `dictation-*.wav` file of the cache.
+/// It also removes the legacy text models, because `text_models_dir` would move them back into the empty store.
+/// The bundled Whisper Small model lives in the app resources and stays.
+fn wipe_local_data(data_dir: &std::path::Path, cache_dir: &std::path::Path, legacy_root: Option<&std::path::Path>) -> Result<(), String> {
+    // Run each step even after an error, so one locked file does not leave the other data in place.
+    let mut errors: Vec<String> = Vec::new();
+    let mut step = |result: Result<(), String>| { if let Err(error) = result { errors.push(error); } };
+    step(remove_dir_if_present(&data_dir.join("text-models")));
+    step(remove_dir_if_present(&data_dir.join("whisper-models")));
+    step(remove_file_if_present(&data_dir.join(ACTIVE_MODEL_FILE)));
+    step(remove_file_if_present(&data_dir.join(ACTIVE_WHISPER_FILE)));
+    if let Some(legacy) = legacy_root { step(remove_dir_if_present(&legacy.join("text-models"))); step(remove_file_if_present(&legacy.join(ACTIVE_MODEL_FILE))); }
+    step(remove_file_if_present(&cache_dir.join("diagnostics.log")));
+    if let Ok(entries) = fs::read_dir(cache_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("dictation-") && name.ends_with(".wav") { step(remove_file_if_present(&entry.path())); }
+        }
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors.join(" ")) }
+}
+/// Ends the text model worker, then wipes the local data. Refuses while a download, a transcription or a text request runs.
+/// Holds the `running` lock during the wipe, so no download starts and writes a file after it.
+fn delete_all_data_now(running: &Mutex<HashSet<String>>, workers: &LlmWorkerState, transcriptions: &TranscriptionState, data_dir: &std::path::Path, cache_dir: &std::path::Path, legacy_root: Option<&std::path::Path>) -> Result<(), String> {
+    let guard = running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !guard.is_empty() { return Err("Ein Download läuft. Brich ihn zuerst ab.".into()); }
+    // The text model worker holds a model file open. End it before the deletion.
+    if unload_now(workers)? == "busy" { return Err("Das Schreibmodell arbeitet noch. Warte auf das Ende oder brich es ab.".into()); }
+    // Hold the `active` lock during the wipe: a rewrite cannot start a new worker, and a started worker cannot open a model file, until the wipe ends.
+    let active = workers.active.lock().map_err(|_| "LLM-Workerstatus konnte nicht gesperrt werden.".to_string())?;
+    // A benchmark or a rewrite that prepares its request has no worker yet. `unload_now` reports "none" for it, so check the busy state again.
+    if active.is_some() || workers.is_busy() { return Err("Das Schreibmodell arbeitet noch. Warte auf das Ende oder brich es ab.".into()); }
+    // A running transcription reads a `dictation-*.wav` file of the cache.
+    // Hold this lock during the wipe too, so no transcription registers itself in between.
+    let transcribing = transcriptions.running.lock().map_err(|_| "Transkriptionsstatus konnte nicht gesperrt werden.".to_string())?;
+    if !transcribing.is_empty() { return Err("Eine Transkription läuft noch. Warte auf das Ende oder brich sie ab.".into()); }
+    let result = wipe_local_data(data_dir, cache_dir, legacy_root);
+    drop(transcribing); drop(active); drop(guard); result
+}
+/// Deletes the local model files, the diagnostics log and leftover audio files. The frontend clears the history and the settings afterwards.
+#[tauri::command]
+async fn delete_all_local_data(app: AppHandle, workers: State<'_, LlmWorkerState>, transcriptions: State<'_, TranscriptionState>) -> Result<(), String> {
+    let workers = workers.inner().clone(); let transcriptions = transcriptions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let data_dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let cache_dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        let legacy_root = data_dir.parent().map(|parent| parent.join(LEGACY_BUNDLE_ID));
+        delete_all_data_now(&RUNNING_DOWNLOADS, &workers, &transcriptions, &data_dir, &cache_dir, legacy_root.as_deref())
+    }).await.map_err(|e| format!("Löschen fehlgeschlagen: {e}"))?
+}
 
 fn dispatch_worker_line(app: &AppHandle, pending: &Mutex<HashMap<String, Sender<WorkerEvent>>>, line: &str) {
     let value: serde_json::Value = match serde_json::from_str(line) { Ok(value) => value, Err(_) => return };
@@ -1234,7 +1296,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -1634,6 +1696,87 @@ mod tests {
         assert_eq!(resolve_voice_command("Öffne Notion.", &custom), Some(("/Applications/Notion.app".to_string(), true)));
         assert_eq!(resolve_voice_command("Lösche alles.", &custom), None);
         assert_eq!(resolve_voice_command("...", &[CustomAppCommand { phrase: "".into(), app_path: "/Applications/Notion.app".into() }]), None);
+    }
+
+    #[test]
+    fn wipe_local_data_removes_models_part_files_markers_and_logs() {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("test clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("voicely-wipe-{unique}"));
+        let (data, cache, legacy) = (root.join("data"), root.join("cache"), root.join("legacy"));
+        let (text, whisper, legacy_text) = (data.join("text-models"), data.join("whisper-models"), legacy.join("text-models"));
+        for directory in [&text, &whisper, &legacy_text, &cache] { fs::create_dir_all(directory).expect("create test directory"); }
+        let model = text.join("model.gguf"); let other = whisper.join("model.bin");
+        for file in [model.clone(), part_path(&model), verification_marker_path(&model), other.clone(), part_path(&other), verification_marker_path(&other), legacy_text.join("old.gguf"), data.join(ACTIVE_MODEL_FILE), data.join(ACTIVE_WHISPER_FILE), legacy.join(ACTIVE_MODEL_FILE), cache.join("diagnostics.log"), cache.join("dictation-1-0.wav")] { fs::write(&file, b"x").expect("write test file"); }
+        let unrelated = data.join("keep.txt"); fs::write(&unrelated, b"x").expect("write unrelated file");
+        let other_cache = cache.join("other.wav"); fs::write(&other_cache, b"x").expect("write unrelated cache file");
+
+        wipe_local_data(&data, &cache, Some(&legacy)).expect("wipe");
+        assert!(!text.exists() && !whisper.exists() && !legacy_text.exists());
+        for path in [&model, &other] { assert!(!path.exists() && !part_path(path).exists() && !verification_marker_path(path).exists()); }
+        assert!(!data.join(ACTIVE_MODEL_FILE).exists() && !data.join(ACTIVE_WHISPER_FILE).exists() && !legacy.join(ACTIVE_MODEL_FILE).exists());
+        assert!(!cache.join("diagnostics.log").exists() && !cache.join("dictation-1-0.wav").exists());
+        assert!(unrelated.exists() && other_cache.exists());
+        wipe_local_data(&data, &cache, Some(&legacy)).expect("a second wipe of an empty store succeeds");
+        fs::remove_dir_all(&root).expect("remove test directory");
+    }
+
+    #[test]
+    fn wipe_local_data_continues_after_an_error_and_reports_it() {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("test clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("voicely-wipe-error-{unique}"));
+        let (data, cache) = (root.join("data"), root.join("cache"));
+        fs::create_dir_all(data.join("whisper-models")).expect("create whisper dir"); fs::create_dir_all(&cache).expect("create cache dir");
+        // A file in place of the directory makes the first removal fail.
+        fs::write(data.join("text-models"), b"x").expect("write blocking file");
+        fs::write(cache.join("diagnostics.log"), b"x").expect("write log");
+
+        let result = wipe_local_data(&data, &cache, None);
+        assert!(result.expect_err("wipe error").contains("Lokale Daten konnten nicht gelöscht werden"));
+        assert!(!data.join("whisper-models").exists() && !cache.join("diagnostics.log").exists());
+        fs::remove_dir_all(&root).expect("remove test directory");
+    }
+
+    #[test]
+    fn delete_all_data_refuses_during_a_download_a_request_or_a_transcription_and_keeps_the_files() {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("test clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("voicely-wipe-guard-{unique}"));
+        let (data, cache) = (root.join("data"), root.join("cache"));
+        fs::create_dir_all(data.join("text-models")).expect("create test directory"); fs::create_dir_all(&cache).expect("create cache directory");
+        let model = data.join("text-models").join("model.gguf"); fs::write(&model, b"x").expect("write test model");
+        let workers = LlmWorkerState::default(); let transcriptions = TranscriptionState::default();
+        let idle = Mutex::new(HashSet::new());
+
+        let running = Mutex::new(HashSet::from(["model".to_string()]));
+        assert!(delete_all_data_now(&running, &workers, &transcriptions, &data, &cache, None).is_err());
+        assert!(model.exists());
+
+        // A benchmark or a preparing rewrite has no worker handle yet.
+        workers.benchmarking.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(delete_all_data_now(&idle, &workers, &transcriptions, &data, &cache, None).is_err());
+        workers.benchmarking.store(false, std::sync::atomic::Ordering::SeqCst);
+        workers.preparing.lock().unwrap().insert("r0".into());
+        assert!(delete_all_data_now(&idle, &workers, &transcriptions, &data, &cache, None).is_err());
+        workers.preparing.lock().unwrap().clear();
+        assert!(model.exists());
+
+        let child = Command::new("sleep").arg("30").spawn().expect("spawn sleep");
+        let entry = Arc::new(RunningTranscription { child: Mutex::new(child), cancelled: std::sync::atomic::AtomicBool::new(false) });
+        transcriptions.running.lock().unwrap().insert("t1".into(), entry.clone());
+        assert!(delete_all_data_now(&idle, &workers, &transcriptions, &data, &cache, None).is_err());
+        assert!(model.exists());
+        let _ = entry.child.lock().unwrap().kill(); let _ = entry.child.lock().unwrap().wait();
+        transcriptions.running.lock().unwrap().clear();
+
+        *workers.active.lock().unwrap() = Some(test_handle(Duration::ZERO));
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        workers.pending.lock().unwrap().insert("r1".into(), sender);
+        assert!(delete_all_data_now(&idle, &workers, &transcriptions, &data, &cache, None).is_err());
+        assert!(model.exists());
+        workers.pending.lock().unwrap().clear();
+
+        delete_all_data_now(&idle, &workers, &transcriptions, &data, &cache, None).expect("delete when idle");
+        assert!(!model.exists());
+        fs::remove_dir_all(&root).expect("remove test directory");
     }
 
     #[test]

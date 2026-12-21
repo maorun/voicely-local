@@ -37,6 +37,7 @@ Voicely is designed to keep sensitive content on the device:
 - Optional text models are downloaded only after a user action.
 - The only request without a download is the update check. It runs only after a click on "Nach Updates suchen" and sends no identifier.
 - Diagnostics are local, capped in size, and can be cleared from the app.
+- "Alle lokalen Daten löschen" in the settings removes the history, the settings, the diagnostics log, each downloaded model, each unfinished download and each verification marker after a confirmation. The bundled Whisper Small model stays, and the onboarding starts again. The correction memory and the login-start preference stay; change them separately in the settings.
 
 ## Requirements
 
