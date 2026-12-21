@@ -185,6 +185,7 @@ export default function App() {
         shortcut={shortcutSettings.shortcut}
         text={text}
         setText={setText}
+        setSelection={dictation.setSelection}
         toggleRecording={dictation.toggleRecording}
         toggleShortcut={shortcutSettings.toggleShortcut}
         retainCorrection={memory.retainCorrection}
@@ -230,6 +231,7 @@ export default function App() {
           memory.retainCorrection(text);
           memory.setCorrectionBaseline({ id: entry.id, polished: entry.text });
           setText(entry.text);
+          dictation.setSelection(null);
           setRaw(entry.raw);
           setStatus("Diktat aus lokalem Verlauf geladen");
         }}

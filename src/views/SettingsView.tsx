@@ -192,6 +192,18 @@ export default function SettingsView({
         <label className="wifi-only">
           <input
             type="checkbox"
+            checked={settings.insertAtCursorEnabled}
+            onChange={(event) => update("insertAtCursorEnabled", event.target.checked)}
+          />{" "}
+          Diktat an Cursor einfügen{" "}
+          <span>
+            Setzt ein neues Diktat an die Cursor-Position im Editor und behält den früheren Text.
+            Aus: Das Diktat ersetzt den ganzen Editortext.
+          </span>
+        </label>
+        <label className="wifi-only">
+          <input
+            type="checkbox"
             checked={settings.recordingSoundEnabled}
             onChange={(event) => update("recordingSoundEnabled", event.target.checked)}
           />{" "}

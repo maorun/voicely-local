@@ -51,6 +51,7 @@ export const TRANSFER_KEYS = [
   "wifiOnlyDownloads",
   "textModelIdleMinutes",
   "autoPasteEnabled",
+  "insertAtCursorEnabled",
   "preRollEnabled",
   "recordingSoundEnabled",
   "appProfiles",
@@ -181,6 +182,7 @@ export function parseSettingsImport(text: string): SettingsImportResult {
       oneOf<TextModelIdleMinutes>(raw.textModelIdleMinutes, TEXT_MODEL_IDLE_MINUTES) ??
       defaults.textModelIdleMinutes,
     autoPasteEnabled: bool(raw.autoPasteEnabled, defaults.autoPasteEnabled),
+    insertAtCursorEnabled: bool(raw.insertAtCursorEnabled, defaults.insertAtCursorEnabled),
     preRollEnabled: bool(raw.preRollEnabled, defaults.preRollEnabled),
     recordingSoundEnabled: bool(raw.recordingSoundEnabled, defaults.recordingSoundEnabled),
     appProfiles: sanitizeProfiles(raw.appProfiles),
