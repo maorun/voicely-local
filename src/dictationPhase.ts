@@ -8,7 +8,14 @@
 export const DICTATION_PHASE_EVENT = "dictation-phase";
 
 export type DictationPhase = "idle" | "listening" | "processing";
-export type DictationPhaseEvent = { phase: DictationPhase };
+/**
+ * `maxRecordingSeconds` travels with the `listening` phase so the overlay can show the maximum-length
+ * warning without reading settings itself: the overlay is a separate window.
+ */
+export type DictationPhaseEvent = { phase: DictationPhase; maxRecordingSeconds?: number };
+
+/** The overlay shows the maximum-length warning this long before the recording stops itself. */
+export const RECORDING_LIMIT_WARNING_MS = 30_000;
 
 export type OverlayView = {
   label: string;
@@ -55,6 +62,21 @@ export function overlayView(phase: DictationPhase): OverlayView {
 /** Validates an incoming event payload before it changes the overlay state. */
 export function isDictationPhase(value: unknown): value is DictationPhase {
   return value === "idle" || value === "listening" || value === "processing";
+}
+
+/**
+ * True once the elapsed recording time enters the warning window before the configured maximum
+ * length, so the overlay can show the warning exactly 30 seconds before the automatic stop.
+ * An absent or non-positive maximum never warns: the feature is then not configured for this recording.
+ */
+export function recordingLimitWarningActive(
+  elapsedMs: number,
+  maxRecordingSeconds: number | undefined,
+): boolean {
+  if (!maxRecordingSeconds || !Number.isFinite(maxRecordingSeconds) || maxRecordingSeconds <= 0)
+    return false;
+  const maxMs = maxRecordingSeconds * 1000;
+  return elapsedMs >= maxMs - RECORDING_LIMIT_WARNING_MS && elapsedMs < maxMs;
 }
 
 /** Formats elapsed recording milliseconds as m:ss. Invalid or negative input yields 0:00. */

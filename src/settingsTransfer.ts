@@ -3,6 +3,8 @@ import type { AudioProcessing } from "./audio";
 import {
   DEFAULT_SETTINGS,
   type CustomAppCommand,
+  type MaxRecordingMinutes,
+  MAX_RECORDING_MINUTES_OPTIONS,
   type RecordingMode,
   type Settings,
   type SilenceSeconds,
@@ -46,6 +48,7 @@ export const TRANSFER_KEYS = [
   "customAppCommands",
   "pasteTargetAppPath",
   "silenceSeconds",
+  "maxRecordingMinutes",
   "audioProcessing",
   "translationLanguage",
   "wifiOnlyDownloads",
@@ -173,6 +176,9 @@ export function parseSettingsImport(text: string): SettingsImportResult {
     pasteTargetAppPath: pasteTargetValue(raw.pasteTargetAppPath, customAppCommands),
     silenceSeconds:
       oneOf<SilenceSeconds>(raw.silenceSeconds, [0, 10, 12, 15, 20]) ?? defaults.silenceSeconds,
+    maxRecordingMinutes:
+      oneOf<MaxRecordingMinutes>(raw.maxRecordingMinutes, MAX_RECORDING_MINUTES_OPTIONS) ??
+      defaults.maxRecordingMinutes,
     audioProcessing: audioValue(raw.audioProcessing),
     translationLanguage:
       oneOf<TranslationLanguage>(raw.translationLanguage, ["en", "de", "fr", "es"]) ??

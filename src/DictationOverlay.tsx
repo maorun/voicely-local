@@ -5,6 +5,7 @@ import {
   formatElapsed,
   isDictationPhase,
   overlayView,
+  recordingLimitWarningActive,
   type DictationPhase,
   type DictationPhaseEvent,
 } from "./dictationPhase";
@@ -18,8 +19,11 @@ export default function DictationOverlay() {
   const [level, setLevel] = useState(0);
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [limitWarning, setLimitWarning] = useState(false);
   const startedAtRef = useRef(Date.now());
   const phaseRef = useRef<DictationPhase>("idle");
+  // Set from the `listening` phase event; the overlay is a separate window and never reads settings itself.
+  const maxRecordingSecondsRef = useRef<number | undefined>(undefined);
   useEffect(() => {
     document.body.classList.add("overlay-body");
     const unlisten = disposeWhenUnmounted(
@@ -44,6 +48,8 @@ export default function DictationOverlay() {
         if (next === "listening") {
           startedAtRef.current = Date.now();
           setElapsedMs(0);
+          setLimitWarning(false);
+          maxRecordingSecondsRef.current = event.payload?.maxRecordingSeconds;
         }
         phaseRef.current = next;
         setPhase(next);
@@ -62,7 +68,11 @@ export default function DictationOverlay() {
   useEffect(() => {
     // Tick only while listening; the timer restarts with every new listening phase.
     if (phase !== "listening") return;
-    const timer = window.setInterval(() => setElapsedMs(Date.now() - startedAtRef.current), 250);
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAtRef.current;
+      setElapsedMs(elapsed);
+      setLimitWarning(recordingLimitWarningActive(elapsed, maxRecordingSecondsRef.current));
+    }, 250);
     return () => window.clearInterval(timer);
   }, [phase]);
 
@@ -110,6 +120,11 @@ export default function DictationOverlay() {
         >
           {formatElapsed(elapsedMs)}
         </span>
+      )}
+      {phase === "listening" && limitWarning && (
+        <p className="overlay-limit-warning" role="alert">
+          Aufnahme endet in 30 Sekunden
+        </p>
       )}
       <div className="overlay-actions">
         <span className="overlay-stop">

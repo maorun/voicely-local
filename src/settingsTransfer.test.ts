@@ -187,6 +187,13 @@ describe("parseSettingsImport limits", () => {
     );
     for (const silenceSeconds of [0, 10, 12, 15, 20])
       expect(imported(wrap({ silenceSeconds })).settings.silenceSeconds).toBe(silenceSeconds);
+    for (const maxRecordingMinutes of [5, 10, 15, 20, 30, 60])
+      expect(imported(wrap({ maxRecordingMinutes })).settings.maxRecordingMinutes).toBe(
+        maxRecordingMinutes,
+      );
+    expect(imported(wrap({ maxRecordingMinutes: 7 })).settings.maxRecordingMinutes).toBe(
+      DEFAULT_SETTINGS.maxRecordingMinutes,
+    );
     for (const tone of ["neutral", "professional", "casual"])
       expect(imported(wrap({ tone })).settings.tone).toBe(tone);
   });

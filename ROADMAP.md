@@ -30,14 +30,7 @@ No open entry.
 
 ## Priority 3
 
-### Limit the length of a toggle recording
-
-- **Rank:** Feature model. Total 25/40 (dictation 5, privacy 8, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** feature, audio, settings.
-- **Location:** `src/hooks/useDictation.ts`, `src/settings.ts`, `src/DictationOverlay.tsx`.
-- **Problem:** With the silence timeout set to off, a forgotten toggle recording runs without an end. The PCM frames grow in memory, and the later transcription takes very long.
-- **Goal:** Add a maximum recording length (default 10 minutes, user-configurable). Show a warning in the overlay 30 seconds before the limit, then stop and transcribe the recording.
-- **Acceptance test:** A test with a fake clock stops the recording at the limit and transcribes it. The overlay shows the warning 30 seconds before the stop.
+No open entry.
 
 ## Priority 4
 

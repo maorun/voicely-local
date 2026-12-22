@@ -12,7 +12,13 @@ import type { useSettingsTransfer } from "../hooks/useSettingsTransfer";
 import type { useShortcutSettings } from "../hooks/useShortcutSettings";
 import type { useVocabulary } from "../hooks/useVocabulary";
 import type { useVoiceCommands } from "../hooks/useVoiceCommands";
-import type { RecordingMode, Settings, SilenceSeconds } from "../settings";
+import {
+  MAX_RECORDING_MINUTES_OPTIONS,
+  type MaxRecordingMinutes,
+  type RecordingMode,
+  type Settings,
+  type SilenceSeconds,
+} from "../settings";
 import type { ProcessingLevel } from "../text";
 import { removeTerm, WHISPER_PROMPT_MAX_CHARS } from "../vocabulary";
 import VoiceCommandsSettings from "../VoiceCommandsSettings";
@@ -320,6 +326,25 @@ export default function SettingsView({
             <option value={20}>Nach 20 Sekunden</option>
           </select>
           <span>Gilt nur für den Toggle-Modus; Push-to-talk stoppt beim Loslassen.</span>
+        </label>
+        <label className="shortcut-setting">
+          Maximale Aufnahmedauer
+          <select
+            value={settings.maxRecordingMinutes}
+            onChange={(event) =>
+              update("maxRecordingMinutes", Number(event.target.value) as MaxRecordingMinutes)
+            }
+          >
+            {MAX_RECORDING_MINUTES_OPTIONS.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                Nach {minutes} Minuten
+              </option>
+            ))}
+          </select>
+          <span>
+            Gilt nur für den Toggle-Modus. Stoppt und transkribiert eine vergessene Aufnahme
+            automatisch. Die Leiste warnt 30 Sekunden vorher.
+          </span>
         </label>
         <label className="shortcut-setting">
           Globaler Aufnahme-Shortcut{" "}
