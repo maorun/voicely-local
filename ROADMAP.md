@@ -41,15 +41,6 @@ No open entry.
 
 ## Priority 4
 
-### Sign the release with Developer ID and notarize it
-
-- **Rank:** Feature model. Total 17/40 (dictation 2, privacy 7, harmony 5, safety 3). Effort L. Estimate.
-- **Area:** packaging, ci.
-- **Location:** `.github/workflows/release-build.yml`, `scripts/create-user-dmg.sh`, `src-tauri/tauri.conf.json`.
-- **Problem:** The release DMG uses a local or ad-hoc signature. Gatekeeper blocks it on another Mac, and each update forces a new Accessibility permission.
-- **Goal:** Sign the app and the bundled workers with a Developer ID from repository secrets, notarize the DMG and staple the ticket. Skip these steps with a clear log line when the secrets are missing.
-- **Acceptance test:** The manual release run produces a DMG that passes `spctl --assess --type execute` for the app and `codesign --verify --deep --strict`. A run without secrets ends with the local signature and the log line.
-
 ## Priority 5
 
 ## Rules for ranking
