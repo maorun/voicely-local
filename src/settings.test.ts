@@ -70,6 +70,14 @@ describe("loadSettings", () => {
     expect(loadSettings(kept).textModelIdleMinutes).toBe(15);
   });
 
+  it("defaults the maximum recording length to 10 minutes and falls back for an invalid value", () => {
+    expect(DEFAULT_SETTINGS.maxRecordingMinutes).toBe(10);
+    const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ maxRecordingMinutes: 7 }) });
+    expect(loadSettings(storage).maxRecordingMinutes).toBe(10);
+    const kept = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ maxRecordingMinutes: 30 }) });
+    expect(loadSettings(kept).maxRecordingMinutes).toBe(30);
+  });
+
   it("forces auto-paste on once and records the migration", () => {
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ autoPasteEnabled: false }) });
     expect(loadSettings(storage).autoPasteEnabled).toBe(true);

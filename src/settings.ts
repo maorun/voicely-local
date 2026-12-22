@@ -7,6 +7,11 @@ import { normalizeTerms } from "./vocabulary";
 
 export type RecordingMode = "toggle" | "pushToTalk";
 export type SilenceSeconds = 0 | 10 | 12 | 15 | 20;
+/** Minutes until a toggle recording stops and transcribes itself, even without silence detection. */
+export type MaxRecordingMinutes = 5 | 10 | 15 | 20 | 30 | 60;
+export const MAX_RECORDING_MINUTES_OPTIONS: readonly MaxRecordingMinutes[] = [
+  5, 10, 15, 20, 30, 60,
+];
 /** Minutes that the text model worker stays in memory without a request. */
 export type TextModelIdleMinutes = 1 | 5 | 15;
 export const TEXT_MODEL_IDLE_MINUTES: readonly TextModelIdleMinutes[] = [1, 5, 15];
@@ -26,6 +31,7 @@ export type Settings = {
   /** Optional `.app` path from `customAppCommands` that receives the paste. Empty means the frontmost app. */
   pasteTargetAppPath: string;
   silenceSeconds: SilenceSeconds;
+  maxRecordingMinutes: MaxRecordingMinutes;
   microphoneId: string;
   audioProcessing: AudioProcessing;
   translationLanguage: TranslationLanguage;
@@ -63,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customAppCommands: [],
   pasteTargetAppPath: "",
   silenceSeconds: 12,
+  maxRecordingMinutes: 10,
   microphoneId: "default",
   audioProcessing: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
   translationLanguage: "de",
@@ -99,6 +106,8 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   }
   if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.textModelIdleMinutes))
     loaded.textModelIdleMinutes = 5;
+  if (!MAX_RECORDING_MINUTES_OPTIONS.includes(loaded.maxRecordingMinutes))
+    loaded.maxRecordingMinutes = 10;
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);

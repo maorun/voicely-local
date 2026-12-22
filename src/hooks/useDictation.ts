@@ -49,9 +49,21 @@ import { polishTranscript } from "../text";
 import { dictationRequest } from "../vocabulary";
 
 /** Tells the floating overlay whether the app records or processes the recording locally. */
-function emitDictationPhase(phase: DictationPhase) {
-  const payload: DictationPhaseEvent = { phase };
+function emitDictationPhase(phase: DictationPhase, maxRecordingSeconds?: number) {
+  const payload: DictationPhaseEvent = { phase, maxRecordingSeconds };
   void emit(DICTATION_PHASE_EVENT, payload);
+}
+
+/**
+ * Schedules the hard stop for the maximum recording length and returns a canceller. A pure, timer-only
+ * function so the fake-clock regression test can drive it without rendering the hook.
+ */
+export function scheduleRecordingLimit(
+  maxRecordingSeconds: number,
+  onLimitReached: () => void,
+): () => void {
+  const timer = setTimeout(onLimitReached, Math.max(0, maxRecordingSeconds * 1000));
+  return () => clearTimeout(timer);
 }
 
 type TranscriptionResponse = { text: string; language: string };
@@ -131,6 +143,8 @@ export function useDictation({
   const preRollRef = useRef<Capture | null>(null);
   const silenceStartedAtRef = useRef<number | null>(null);
   const autoStoppingRef = useRef(false);
+  // Cancels the maximum-recording-length timer. Set while a toggle recording runs, cleared on every stop.
+  const recordingLimitCancelRef = useRef<(() => void) | null>(null);
   const rewriteRequestRef = useRef<string | null>(null);
   const cancelRef = useRef<() => void>(() => undefined);
   const dictationRunRef = useRef<DictationRun | null>(null);
@@ -147,6 +161,10 @@ export function useDictation({
       }),
     );
   }, []);
+  // A closed overlay or app window must not leave the native timer running after the hook unmounts.
+  useEffect(() => {
+    return () => recordingLimitCancelRef.current?.();
+  }, []);
   const stop = useCallback(async () => {
     // Claim the recorder synchronously so repeated silence, release, or toggle events cannot finish and transcribe it twice.
     const recorder = stopRef.current;
@@ -160,6 +178,8 @@ export function useDictation({
     pendingStopRef.current = null;
     silenceStartedAtRef.current = null;
     autoStoppingRef.current = false;
+    recordingLimitCancelRef.current?.();
+    recordingLimitCancelRef.current = null;
     // The per-app profile chosen at the dictation start replaces tone, processing level and language for this dictation only.
     const profilePromise = sessionProfileRef.current;
     sessionProfileRef.current = null;
@@ -345,6 +365,8 @@ export function useDictation({
     if (!recorder || recordingKindRef.current !== "dictation") return;
     silenceStartedAtRef.current = null;
     autoStoppingRef.current = false;
+    recordingLimitCancelRef.current?.();
+    recordingLimitCancelRef.current = null;
     stopRef.current = null;
     recordingKindRef.current = null;
     sessionProfileRef.current = null;
@@ -457,7 +479,23 @@ export function useDictation({
         await stop();
         return;
       }
-      emitDictationPhase("listening");
+      // Push-to-talk already stops on key release and must keep auto-stop disabled, matching the silence
+      // timeout guard above; only a toggle recording can be forgotten and needs the hard stop.
+      const maxRecordingSeconds =
+        settings.recordingMode === "toggle" ? settings.maxRecordingMinutes * 60 : undefined;
+      emitDictationPhase("listening", maxRecordingSeconds);
+      if (maxRecordingSeconds !== undefined) {
+        // A forgotten toggle recording would otherwise grow in memory without end, so a hard stop always
+        // applies, independent of the silence timeout. The callback reads `stopLatestRef` so a later `stop`
+        // redefinition still applies.
+        recordingLimitCancelRef.current = scheduleRecordingLimit(maxRecordingSeconds, () => {
+          if (recordingKindRef.current !== "dictation") return;
+          setStatus(
+            `Maximale Aufnahmedauer von ${settings.maxRecordingMinutes} Minuten erreicht — Aufnahme wird automatisch beendet …`,
+          );
+          void stopLatestRef.current();
+        });
+      }
       void invoke("show_dictation_overlay").catch(() => undefined);
       setStatus("Aufnahme läuft — sprich jetzt");
     } catch {
@@ -478,6 +516,8 @@ export function useDictation({
     settings.microphoneId,
     settings.audioProcessing,
     settings.appProfiles,
+    settings.maxRecordingMinutes,
+    settings.recordingMode,
     playCue,
     stop,
   ]);

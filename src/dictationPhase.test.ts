@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatElapsed, isDictationPhase, overlayView } from "./dictationPhase";
+import {
+  formatElapsed,
+  isDictationPhase,
+  overlayView,
+  recordingLimitWarningActive,
+} from "./dictationPhase";
 
 describe("dictation phase", () => {
   it("shows the level meter and the cancel action while recording", () => {
@@ -37,5 +42,24 @@ describe("dictation phase", () => {
 
   it("keeps the listening layout while idle", () => {
     expect(overlayView("idle")).toEqual(overlayView("listening"));
+  });
+});
+
+describe("recordingLimitWarningActive", () => {
+  it("activates exactly 30 seconds before the configured maximum length", () => {
+    expect(recordingLimitWarningActive(569_999, 600)).toBe(false);
+    expect(recordingLimitWarningActive(570_000, 600)).toBe(true);
+    expect(recordingLimitWarningActive(599_999, 600)).toBe(true);
+  });
+
+  it("stops warning once the limit itself is reached, so the stop message can take over", () => {
+    expect(recordingLimitWarningActive(600_000, 600)).toBe(false);
+    expect(recordingLimitWarningActive(700_000, 600)).toBe(false);
+  });
+
+  it("never warns without a configured, positive maximum", () => {
+    expect(recordingLimitWarningActive(1_000_000, undefined)).toBe(false);
+    expect(recordingLimitWarningActive(1_000_000, 0)).toBe(false);
+    expect(recordingLimitWarningActive(1_000_000, -5)).toBe(false);
   });
 });

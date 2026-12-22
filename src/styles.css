@@ -1168,6 +1168,11 @@ body.overlay-body {
 .dictation-overlay[data-phase="processing"] strong {
   color: var(--accent-text);
 }
+.overlay-limit-warning {
+  margin: 0;
+  font: 600 10px "DM Mono";
+  color: var(--danger-text);
+}
 @media (prefers-reduced-motion: reduce) {
   .overlay-spinner,
   .processing {
