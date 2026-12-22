@@ -52,15 +52,6 @@ No open entry.
 
 ## Priority 5
 
-### Build a universal macOS bundle for Intel Macs
-
-- **Rank:** Feature model. Total 15/40 (dictation 3, privacy 8, harmony 3, safety 1). Effort L. Estimate.
-- **Area:** packaging, ci, worker.
-- **Location:** `package.json` (`prepare:workers`), `src-tauri/tauri.conf.json`, `.github/workflows/release-build.yml`, `README.md`.
-- **Problem:** The release target is `aarch64-apple-darwin` only. A user with an Intel Mac cannot install the app.
-- **Goal:** Build both workers and the main app for `x86_64-apple-darwin`, and join them with `lipo` into a universal bundle. Build the LLM worker for Intel without Metal and with a CPU backend.
-- **Acceptance test:** `lipo -archs` on the main executable and on both workers reports `x86_64 arm64`. The `x86_64` Whisper worker transcribes a short WAV sample under Rosetta in the release run.
-
 ## Rules for ranking
 
 Rate each entry with the **Feature model**. The model has four criteria. Each criterion has a value from 0 to 10. The total score is the sum, with a maximum of 40.
