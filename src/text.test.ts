@@ -3,6 +3,7 @@ import {
   containsSelfCorrection,
   dictionaryRulesFromText,
   dictionaryTextFromRules,
+  mergeDictionaryImport,
   parseDictionary,
   polishTranscript,
   previewDictionary,
@@ -599,5 +600,68 @@ describe("containsSelfCorrection", () => {
     expect(containsSelfCorrection("I mean Tuesday", "fr")).toBe(false);
     expect(containsSelfCorrection("non, mardi", "fr")).toBe(false);
     expect(containsSelfCorrection("I mean Tuesday", "constructor")).toBe(false);
+  });
+});
+
+describe("mergeDictionaryImport", () => {
+  it("merges valid rules into an existing dictionary and keeps existing rules intact", () => {
+    const existing = "# Namen\nTayless => Typeless\nRovo  Dev => Rovo Dev";
+    const imported = "\uFEFF# Team\n\nvoicely => Voicely\r\n  kube ctl => kubectl  \n";
+    expect(mergeDictionaryImport(existing, imported)).toEqual({
+      dictionary:
+        "# Namen\nTayless => Typeless\nRovo  Dev => Rovo Dev\nvoicely => Voicely\nkube ctl => kubectl",
+      added: 2,
+      skippedDuplicates: 0,
+      skippedInvalid: 0,
+    });
+  });
+
+  it("skips duplicate spoken forms against existing and earlier imported rules", () => {
+    const existing = "Rovo  Dev => Rovo Dev\nTayless => Typeless";
+    const imported = [
+      "rovo dev => ROVO",
+      "tayless => Anders",
+      "neu => Neu",
+      "NEU => Zweite",
+    ].join("\n");
+    expect(mergeDictionaryImport(existing, imported)).toEqual({
+      dictionary: "Rovo  Dev => Rovo Dev\nTayless => Typeless\nneu => Neu",
+      added: 1,
+      skippedDuplicates: 3,
+      skippedInvalid: 0,
+    });
+  });
+
+  it("skips invalid lines while keeping existing valid rules intact", () => {
+    const existing = "Tayless => Typeless\nkaputte zeile";
+    const imported = [
+      "# Kommentar",
+      "",
+      "ohne pfeil",
+      "=> nur rechts",
+      "nur links =>",
+      "A => b => c",
+    ].join("\n");
+    expect(mergeDictionaryImport(existing, imported)).toEqual({
+      dictionary: "Tayless => Typeless\nA => b => c",
+      added: 1,
+      skippedDuplicates: 0,
+      skippedInvalid: 3,
+    });
+  });
+
+  it("handles an empty existing dictionary or an import with only comments and blank lines", () => {
+    expect(mergeDictionaryImport("", "alpha => Alpha\nbeta => Beta")).toEqual({
+      dictionary: "alpha => Alpha\nbeta => Beta",
+      added: 2,
+      skippedDuplicates: 0,
+      skippedInvalid: 0,
+    });
+    expect(mergeDictionaryImport("alpha => Alpha", "# nur kommentar\n\n   ")).toEqual({
+      dictionary: "alpha => Alpha",
+      added: 0,
+      skippedDuplicates: 0,
+      skippedInvalid: 0,
+    });
   });
 });

@@ -1476,6 +1476,21 @@ legend {
   color: var(--subtle);
   margin-top: 4px;
 }
+.dictionary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.dictionary-actions .refresh-microphones {
+  margin-top: 0;
+}
+.dictionary-status {
+  display: block;
+  margin-top: 6px;
+  font: 10px/1.4 "DM Mono";
+  color: var(--muted);
+}
 .dictionary-preview {
   display: block;
   margin-top: 12px;
