@@ -618,12 +618,7 @@ describe("mergeDictionaryImport", () => {
 
   it("skips duplicate spoken forms against existing and earlier imported rules", () => {
     const existing = "Rovo  Dev => Rovo Dev\nTayless => Typeless";
-    const imported = [
-      "rovo dev => ROVO",
-      "tayless => Anders",
-      "neu => Neu",
-      "NEU => Zweite",
-    ].join("\n");
+    const imported = "rovo dev => ROVO\ntayless => Anders\nneu => Neu\nNEU => Zweite";
     expect(mergeDictionaryImport(existing, imported)).toEqual({
       dictionary: "Rovo  Dev => Rovo Dev\nTayless => Typeless\nneu => Neu",
       added: 1,
@@ -634,14 +629,7 @@ describe("mergeDictionaryImport", () => {
 
   it("skips invalid lines while keeping existing valid rules intact", () => {
     const existing = "Tayless => Typeless\nkaputte zeile";
-    const imported = [
-      "# Kommentar",
-      "",
-      "ohne pfeil",
-      "=> nur rechts",
-      "nur links =>",
-      "A => b => c",
-    ].join("\n");
+    const imported = "# Kommentar\n\nohne pfeil\n=> nur rechts\nnur links =>\nA => b => c";
     expect(mergeDictionaryImport(existing, imported)).toEqual({
       dictionary: "Tayless => Typeless\nA => b => c",
       added: 1,
