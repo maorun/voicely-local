@@ -36,15 +36,6 @@ No open entry.
 - **Goal:** Change `frontmost_application_name` to read the application name from `frontmost_application_identity` through `lsappinfo`. Remove the `osascript` call to `System Events` from this command.
 - **Acceptance test:** A Rust unit test parses `lsappinfo` output into the application name and returns `None` for empty output. Starting a dictation with an app profile active triggers no Automation dialog.
 
-### Build the packaged worker binaries in release mode
-
-- **Rank:** Feature model. Total 31/40 (dictation 9, privacy 9, harmony 8, safety 5). Effort S. Estimate.
-- **Area:** worker, whisper, llm, packaging.
-- **Location:** `package.json` (`prepare:workers`), `src/ciWorkflow.test.ts`, `.github/workflows/release-build.yml`.
-- **Problem:** `prepare:workers` runs `cargo build` without `--release` and copies unoptimized debug binaries from `src-tauri/target/debug/`. Packaged bundles then run slow debug builds of `whisper-worker` and `llm-worker`.
-- **Goal:** Build both worker binaries with `cargo build --release` in `prepare:workers` and copy them from `src-tauri/target/release/` with `chmod +x`. Keep fast `cargo check` steps in PR CI unchanged.
-- **Acceptance test:** `npm run prepare:workers` copies release binaries into `src-tauri/binaries/` with the executable bit set. A unit test in `src/ciWorkflow.test.ts` checks that `prepare:workers` uses `--release` and `target/release/`.
-
 ### Run local self-correction for English
 
 - **Rank:** Feature model. Total 30/40 (dictation 8, privacy 9, harmony 8, safety 5). Effort S. Estimate.

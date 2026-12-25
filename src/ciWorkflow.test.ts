@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import workflow from "../.github/workflows/ci.yml?raw";
+import pkg from "../package.json";
 
 type Step = { name: string; run?: string; text: string };
 
@@ -82,5 +83,16 @@ describe("CI workflow", () => {
     expect(step).toBeDefined();
     expect(step?.text).not.toMatch(/^\s+continue-on-error:/m);
     expect(step?.text).not.toMatch(/^\s+if:/m);
+  });
+});
+
+describe("package.json worker build", () => {
+  it("builds and copies release worker binaries in prepare:workers", () => {
+    const prepareWorkers = pkg.scripts["prepare:workers"];
+    expect(prepareWorkers).toContain("cargo build --release");
+    expect(prepareWorkers).toContain("src-tauri/target/release/whisper-worker");
+    expect(prepareWorkers).toContain("src-tauri/target/release/llm-worker");
+    expect(prepareWorkers).not.toContain("target/debug/");
+    expect(prepareWorkers).toContain("chmod +x");
   });
 });
