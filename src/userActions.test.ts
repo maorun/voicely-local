@@ -7,6 +7,7 @@ import {
   removeUserAction,
   rewriteActionArgs,
   sanitizeUserActions,
+  updateUserAction,
 } from "./userActions";
 
 const draft = { name: "Bug-Report", instruction: "Schreibe einen kurzen Bug-Report." };
@@ -44,6 +45,64 @@ describe("addUserAction", () => {
     const result = addUserAction(actions, draft, () => "extra");
     expect(result.error).toBeTruthy();
     expect(result.actions).toHaveLength(MAX_USER_ACTIONS);
+  });
+});
+
+describe("updateUserAction", () => {
+  const existing = [
+    { id: "a", name: "Bug-Report", instruction: "Schreibe einen Bug-Report." },
+    { id: "b", name: "Zusammenfassung", instruction: "Fasse kurz zusammen." },
+    { id: "c", name: "Checkliste", instruction: "Erstelle eine Liste." },
+  ];
+
+  it("updates name and instruction in place while keeping id and list order", () => {
+    const result = updateUserAction(existing, "b", {
+      name: " Kurzfassung ",
+      instruction: " Fasse in drei Sätzen zusammen. ",
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.actions).toEqual([
+      existing[0],
+      { id: "b", name: "Kurzfassung", instruction: "Fasse in drei Sätzen zusammen." },
+      existing[2],
+    ]);
+  });
+
+  it("allows keeping the same action name when editing instruction", () => {
+    const result = updateUserAction(existing, "b", {
+      name: "zusammenfassung",
+      instruction: "Fasse in Stichpunkten zusammen.",
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.actions[1]).toEqual({
+      id: "b",
+      name: "zusammenfassung",
+      instruction: "Fasse in Stichpunkten zusammen.",
+    });
+  });
+
+  it("rejects empty, duplicate, and unknown drafts without changing the list", () => {
+    const emptyName = updateUserAction(existing, "b", { name: "   ", instruction: "Neu" });
+    expect(emptyName.error).toBeTruthy();
+    expect(emptyName.actions).toEqual(existing);
+
+    const emptyInstruction = updateUserAction(existing, "b", { name: "Neu", instruction: " " });
+    expect(emptyInstruction.error).toBeTruthy();
+    expect(emptyInstruction.actions).toEqual(existing);
+
+    const duplicateName = updateUserAction(existing, "b", {
+      name: " bug-report ",
+      instruction: "Neu",
+    });
+    expect(duplicateName.error).toBeTruthy();
+    expect(duplicateName.actions).toEqual(existing);
+
+    const missingId = updateUserAction(existing, "unknown", {
+      name: "Neu",
+      instruction: "Neu",
+    });
+    expect(missingId.error).toBeTruthy();
+    expect(missingId.actions).toEqual(existing);
   });
 });
 
