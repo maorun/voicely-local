@@ -3,6 +3,7 @@ import {
   normalizeAppName,
   PROFILE_AUTO_PASTE,
   PROFILE_LANGUAGES,
+  profileToDraft,
   removeProfile,
   saveProfile,
   type AppProfile,
@@ -43,23 +44,38 @@ type Props = {
 
 /** Local list of per-app profiles. The app name must equal the macOS process name, for example "Mail" or "Slack". */
 export default function AppProfilesSettings({ profiles, defaults, onChange }: Props) {
-  const [draft, setDraft] = useState<AppProfile>({
-    app: "",
-    tone: "professional",
-    processing: defaults.processing,
-    language: defaults.language,
-    autoPaste: "default",
-  });
+  function emptyDraft(): AppProfile {
+    return {
+      app: "",
+      tone: "professional",
+      processing: defaults.processing,
+      language: defaults.language,
+      autoPaste: "default",
+    };
+  }
+  const [draft, setDraft] = useState<AppProfile>(emptyDraft);
+  const [editingApp, setEditingApp] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  function add() {
-    const result = saveProfile(profiles, draft);
+  function startEdit(profile: AppProfile) {
+    setEditingApp(profile.app);
+    setDraft(profileToDraft(profile));
+    setMessage("");
+  }
+  function cancelEdit() {
+    setEditingApp(null);
+    setDraft(emptyDraft());
+    setMessage("");
+  }
+  function save() {
+    const result = saveProfile(profiles, draft, editingApp);
     if (result.error) {
       setMessage(result.error);
       return;
     }
     onChange(result.profiles);
     setMessage("");
-    setDraft({ ...draft, app: "" });
+    setEditingApp(null);
+    setDraft(emptyDraft());
   }
   return (
     <details className="app-profiles">
@@ -85,7 +101,22 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
               </span>
               <button
                 type="button"
-                onClick={() => onChange(removeProfile(profiles, profile.app))}
+                onClick={() => startEdit(profile)}
+                aria-label={`Profil ${profile.app} bearbeiten`}
+              >
+                Bearbeiten
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(removeProfile(profiles, profile.app));
+                  if (
+                    editingApp &&
+                    normalizeAppName(editingApp) === normalizeAppName(profile.app)
+                  ) {
+                    cancelEdit();
+                  }
+                }}
                 aria-label={`Profil ${profile.app} löschen`}
               >
                 Löschen
@@ -103,7 +134,7 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
             onChange={(event) => setDraft({ ...draft, app: event.target.value })}
             placeholder="Mail"
             onKeyDown={(event) => {
-              if (event.key === "Enter") add();
+              if (event.key === "Enter") save();
             }}
           />
         </label>
@@ -163,9 +194,14 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
             ))}
           </select>
         </label>
-        <button type="button" onClick={add}>
+        <button type="button" onClick={save}>
           Profil speichern
         </button>
+        {editingApp !== null && (
+          <button type="button" onClick={cancelEdit}>
+            Abbrechen
+          </button>
+        )}
       </div>
       {message && (
         <p className="model-message" role="status" aria-live="polite">

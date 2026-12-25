@@ -54,15 +54,6 @@ No open entry.
 - **Goal:** Add an `updateUserAction` function and a "Bearbeiten" button for each action in `UserActionsSettings`. Keep the action ID and list order unchanged on save, and add an "Abbrechen" button to leave edit mode.
 - **Acceptance test:** Unit tests in `src/userActions.test.ts` update an action name and instruction while keeping its ID and position, and reject empty or duplicate names without changing the list.
 
-### Edit existing app profiles
-
-- **Rank:** Feature model. Total 28/40 (dictation 6, privacy 9, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** feature, ui, settings.
-- **Location:** `src/appProfiles.ts` (`saveProfile`), `src/AppProfilesSettings.tsx`, `src/appProfiles.test.ts`.
-- **Problem:** `AppProfilesSettings` offers only a "Löschen" button for each saved profile. Changing one option such as `autoPaste` or `tone` requires typing the exact app name again into the form.
-- **Goal:** Add a "Bearbeiten" button next to each profile that loads its values into the form, updates the entry on save and offers "Abbrechen" to clear the edit draft.
-- **Acceptance test:** A unit test loads an existing profile into the draft, changes `autoPaste` from `"default"` to `"off"` and saves without creating a duplicate profile.
-
 ### Write spoken English numbers as digits
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.

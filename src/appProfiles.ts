@@ -110,8 +110,23 @@ export function sanitizeProfiles(value: unknown): AppProfile[] {
 
 export type ProfileEdit = { profiles: AppProfile[]; error?: string };
 
-/** Adds a profile, or replaces the profile of the same app. Invalid drafts return the list unchanged with a message. */
-export function saveProfile(profiles: readonly AppProfile[], draft: AppProfile): ProfileEdit {
+/** Loads a saved profile into a form draft, normalizing an omitted autoPaste to "default". */
+export function profileToDraft(profile: AppProfile): AppProfile {
+  return {
+    app: profile.app,
+    tone: profile.tone,
+    processing: profile.processing,
+    language: profile.language,
+    autoPaste: profile.autoPaste ?? "default",
+  };
+}
+
+/** Adds a profile, or replaces the profile being edited (or matching the same app name). Invalid drafts return the list unchanged with a message. */
+export function saveProfile(
+  profiles: readonly AppProfile[],
+  draft: AppProfile,
+  editingApp?: string | null,
+): ProfileEdit {
   const app = draft.app.trim();
   if (!app) return { profiles: [...profiles], error: "Bitte gib einen App-Namen an." };
   if (app.length > MAX_APP_NAME)
@@ -122,13 +137,21 @@ export function saveProfile(profiles: readonly AppProfile[], draft: AppProfile):
   if (!isProfile({ ...draft, app }))
     return { profiles: [...profiles], error: "Das Profil enthält ungültige Werte." };
   const key = normalizeAppName(app);
+  const editingKey = editingApp ? normalizeAppName(editingApp) : "";
+  const editingIndex = editingKey
+    ? profiles.findIndex((profile) => normalizeAppName(profile.app) === editingKey)
+    : -1;
   const existing = profiles.findIndex((profile) => normalizeAppName(profile.app) === key);
-  if (existing < 0 && profiles.length >= MAX_PROFILES)
+  if (editingIndex >= 0 && existing >= 0 && existing !== editingIndex) {
+    return { profiles: [...profiles], error: "Für diese App gibt es bereits ein Profil." };
+  }
+  const targetIndex = editingIndex >= 0 ? editingIndex : existing;
+  if (targetIndex < 0 && profiles.length >= MAX_PROFILES)
     return { profiles: [...profiles], error: `Es sind höchstens ${MAX_PROFILES} Profile möglich.` };
   const { autoPaste: _drop, ...rest } = draft;
   const next: AppProfile = { ...rest, app, ...persistedAutoPaste(draft.autoPaste) };
-  if (existing < 0) return { profiles: [...profiles, next] };
-  return { profiles: profiles.map((profile, index) => (index === existing ? next : profile)) };
+  if (targetIndex < 0) return { profiles: [...profiles, next] };
+  return { profiles: profiles.map((profile, index) => (index === targetIndex ? next : profile)) };
 }
 
 export function removeProfile(profiles: readonly AppProfile[], app: string): AppProfile[] {

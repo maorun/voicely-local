@@ -4,6 +4,7 @@ import {
   findProfile,
   lookupProfile,
   noPasteStatus,
+  profileToDraft,
   removeProfile,
   sanitizeProfiles,
   saveProfile,
@@ -143,6 +144,41 @@ describe("app profiles", () => {
     const replaced = saveProfile(added.profiles, { ...mail, app: " MAIL ", tone: "casual" });
     expect(replaced.profiles).toEqual([{ ...mail, app: "MAIL", tone: "casual" }]);
     expect(removeProfile(replaced.profiles, "mail")).toEqual([]);
+  });
+
+  it("loads an existing profile into a draft and updates autoPaste without creating a duplicate", () => {
+    const slack: AppProfile = {
+      app: "Slack",
+      tone: "casual",
+      processing: "light",
+      language: "de",
+      autoPaste: "on",
+    };
+    const initial = [mail, slack];
+    const draft = profileToDraft(mail);
+    expect(draft).toEqual({ ...mail, autoPaste: "default" });
+
+    const updated = saveProfile(initial, { ...draft, autoPaste: "off" }, mail.app);
+    expect(updated.error).toBeUndefined();
+    expect(updated.profiles).toEqual([{ ...mail, autoPaste: "off" }, slack]);
+  });
+
+  it("renames an edited profile in place and rejects renaming into another existing profile", () => {
+    const slack: AppProfile = {
+      app: "Slack",
+      tone: "casual",
+      processing: "light",
+      language: "de",
+    };
+    const initial = [mail, slack];
+
+    const renamed = saveProfile(initial, { ...profileToDraft(mail), app: "Apple Mail" }, mail.app);
+    expect(renamed.error).toBeUndefined();
+    expect(renamed.profiles).toEqual([{ ...mail, app: "Apple Mail" }, slack]);
+
+    const collision = saveProfile(initial, { ...profileToDraft(mail), app: "slack" }, mail.app);
+    expect(collision.error).toBeTruthy();
+    expect(collision.profiles).toEqual(initial);
   });
 
   it("rejects an empty app name and keeps the list unchanged", () => {
