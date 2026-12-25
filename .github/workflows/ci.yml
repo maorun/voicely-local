@@ -1,9 +1,8 @@
 name: CI
 
+# Paused on PRs/master while macOS runners lack capacity; trigger manually when needed.
 on:
-  push:
-    branches: [master]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
