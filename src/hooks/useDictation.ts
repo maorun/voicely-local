@@ -76,6 +76,7 @@ export function scheduleRecordingLimit(
 }
 
 type TranscriptionResponse = { text: string; language: string };
+type PickedWavFile = { wavBase64: string; durationSeconds: number; fileName: string };
 type RewriteToken = { requestId: string; token: string };
 type DictationSystemStatus = { accessibilityGranted: boolean } | null;
 export type RewriteAction = "shorten" | "professional" | "email" | "bullets" | "translate";
@@ -176,6 +177,132 @@ export function useDictation({
   useEffect(() => {
     return () => recordingLimitCancelRef.current?.();
   }, []);
+  const transcribeAndCommit = useCallback(
+    async ({
+      run,
+      wavBase64,
+      durationSeconds,
+      language,
+      tone,
+      processing,
+    }: {
+      run: DictationRun;
+      wavBase64: string;
+      durationSeconds: number;
+      language: Settings["language"];
+      tone: Settings["tone"];
+      processing: Settings["processing"];
+    }): Promise<string | null> => {
+      // Only dictation gets the vocabulary prompt. The voice-command path sends none, so fixed command words stay unbiased.
+      const transcriptionId = run.begin("cancel_local_transcription");
+      let transcription: TranscriptionResponse;
+      try {
+        transcription = await invoke<TranscriptionResponse>("transcribe_local", {
+          request: {
+            ...dictationRequest(
+              wavBase64,
+              language,
+              settings.dictionary,
+              settings.whisperVocabulary,
+            ),
+            requestId: transcriptionId,
+          },
+        });
+      } finally {
+        run.end(transcriptionId);
+      }
+      if (run.cancelled) return null;
+      const output = transcription.text;
+      const detectedLanguage = transcription.language || (language === "auto" ? "de" : language);
+      // Start the learned-rule lookup now, so it runs in parallel with the optional correct action. A failure maps to no rules.
+      const learnedPromise = activeMemory
+        ? invoke<LearnedRule[]>("learned_correction_rules", {
+            memory: activeMemory,
+            text: output,
+          }).catch(() => [] as LearnedRule[])
+        : Promise.resolve([] as LearnedRule[]);
+      let polished = polishTranscript(
+        output,
+        tone,
+        processing,
+        settings.dictionary,
+        detectedLanguage,
+      );
+      if (containsSelfCorrection(output, detectedLanguage)) {
+        const correctionId = run.begin("cancel_local_rewrite");
+        try {
+          const corrected = await invoke<string>("rewrite_local", {
+            text: output,
+            action: "correct",
+            targetLanguage: detectedLanguage,
+            requestId: correctionId,
+            memory: activeMemory,
+          });
+          void invoke("log_diagnostic", {
+            message: `[correct] applied locally: raw_length=${output.length}, result_length=${corrected.length}`,
+          });
+          polished = polishTranscript(
+            corrected,
+            tone,
+            processing,
+            settings.dictionary,
+            detectedLanguage,
+          );
+        } catch (error) {
+          void invoke("log_diagnostic", {
+            message: `[correct] failed: ${String(error).slice(0, 500)}`,
+          });
+        } finally {
+          run.end(correctionId);
+        }
+      }
+      // Learned word replacements apply to every dictation. A failed lookup keeps the text unchanged and shows no error.
+      polished = applyLearnedRules(polished, await learnedPromise);
+      // The cleanup removes a transcript that holds only a known hallucination phrase. Write no empty history entry and paste nothing.
+      if (!run.cancelled && !polished.trim()) {
+        setStatus("Keine Sprache erkannt — es wurde nichts eingefügt.");
+        return null;
+      }
+      // A cancel keeps the previous editor text and writes no history entry, no baseline and no paste.
+      if (!run.commit()) return null;
+      // After the commit the text changes, so a later Escape has nothing left to cancel.
+      dictationRunRef.current = null;
+      const entryId = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      const placed = applyDictation(
+        textRef.current,
+        polished,
+        insertEnabledRef.current,
+        selectionRef.current,
+      );
+      // An insert into earlier text makes the editor text differ from the polished dictation, so no correction pair applies.
+      setCorrectionBaseline(
+        editorHoldsOnlyDictation(placed.text, polished) ? { id: entryId, polished } : null,
+      );
+      setRaw(output);
+      sendUndoEvent({ type: "dictation" });
+      selectionRef.current = { start: placed.cursor, end: placed.cursor };
+      setTextState(placed.text);
+      addHistoryItem({
+        id: entryId,
+        createdAt,
+        text: polished,
+        raw: output,
+        language: detectedLanguage,
+        durationSeconds,
+      });
+      return polished;
+    },
+    [
+      activeMemory,
+      addHistoryItem,
+      sendUndoEvent,
+      setCorrectionBaseline,
+      setStatus,
+      settings.dictionary,
+      settings.whisperVocabulary,
+    ],
+  );
   const stop = useCallback(async () => {
     // Claim the recorder synchronously so repeated silence, release, or toggle events cannot finish and transcribe it twice.
     const recorder = stopRef.current;
@@ -230,105 +357,15 @@ export function useDictation({
         setBusy(false);
         return;
       }
-      // Only dictation gets the vocabulary prompt. The voice-command path below sends none, so fixed command words stay unbiased.
-      const transcriptionId = run.begin("cancel_local_transcription");
-      let transcription: TranscriptionResponse;
-      try {
-        transcription = await invoke<TranscriptionResponse>("transcribe_local", {
-          request: {
-            ...dictationRequest(
-              wavBase64,
-              effective.language,
-              settings.dictionary,
-              settings.whisperVocabulary,
-            ),
-            requestId: transcriptionId,
-          },
-        });
-      } finally {
-        run.end(transcriptionId);
-      }
-      if (run.cancelled) return;
-      const output = transcription.text;
-      const detectedLanguage =
-        transcription.language || (effective.language === "auto" ? "de" : effective.language);
-      // Start the learned-rule lookup now, so it runs in parallel with the optional correct action. A failure maps to no rules.
-      const learnedPromise = activeMemory
-        ? invoke<LearnedRule[]>("learned_correction_rules", {
-            memory: activeMemory,
-            text: output,
-          }).catch(() => [] as LearnedRule[])
-        : Promise.resolve([] as LearnedRule[]);
-      let polished = polishTranscript(
-        output,
-        effective.tone,
-        effective.processing,
-        settings.dictionary,
-        detectedLanguage,
-      );
-      if (containsSelfCorrection(output, detectedLanguage)) {
-        const correctionId = run.begin("cancel_local_rewrite");
-        try {
-          const corrected = await invoke<string>("rewrite_local", {
-            text: output,
-            action: "correct",
-            targetLanguage: detectedLanguage,
-            requestId: correctionId,
-            memory: activeMemory,
-          });
-          void invoke("log_diagnostic", {
-            message: `[correct] applied locally: raw_length=${output.length}, result_length=${corrected.length}`,
-          });
-          polished = polishTranscript(
-            corrected,
-            effective.tone,
-            effective.processing,
-            settings.dictionary,
-            detectedLanguage,
-          );
-        } catch (error) {
-          void invoke("log_diagnostic", {
-            message: `[correct] failed: ${String(error).slice(0, 500)}`,
-          });
-        } finally {
-          run.end(correctionId);
-        }
-      }
-      // Learned word replacements apply to every dictation. A failed lookup keeps the text unchanged and shows no error.
-      polished = applyLearnedRules(polished, await learnedPromise);
-      // The cleanup removes a transcript that holds only a known hallucination phrase. Write no empty history entry and paste nothing.
-      if (!run.cancelled && !polished.trim()) {
-        setStatus("Keine Sprache erkannt — es wurde nichts eingefügt.");
-        return;
-      }
-      // A cancel keeps the previous editor text and writes no history entry, no baseline and no paste.
-      if (!run.commit()) return;
-      // After the commit the text changes, so a later Escape has nothing left to cancel.
-      dictationRunRef.current = null;
-      const entryId = crypto.randomUUID();
-      const createdAt = new Date().toISOString();
-      const placed = applyDictation(
-        textRef.current,
-        polished,
-        insertEnabledRef.current,
-        selectionRef.current,
-      );
-      // An insert into earlier text makes the editor text differ from the polished dictation, so no correction pair applies.
-      setCorrectionBaseline(
-        editorHoldsOnlyDictation(placed.text, polished) ? { id: entryId, polished } : null,
-      );
-      setRaw(output);
-      sendUndoEvent({ type: "dictation" });
-      selectionRef.current = { start: placed.cursor, end: placed.cursor };
-      setTextState(placed.text);
-      addHistoryItem({
-        id: entryId,
-        createdAt,
-        text: polished,
-        raw: output,
-        language: detectedLanguage,
+      const polished = await transcribeAndCommit({
+        run,
+        wavBase64,
         durationSeconds,
+        language: effective.language,
+        tone: effective.tone,
+        processing: effective.processing,
       });
+      if (polished === null) return;
       // Hide the overlay before the paste step so it cannot take focus from the target app.
       void invoke("hide_dictation_overlay");
       // The profile of the frontmost app can block the paste. The text then stays in the editor.
@@ -367,7 +404,56 @@ export function useDictation({
       void invoke("hide_dictation_overlay");
       emitDictationPhase("idle");
     }
-  }, [settings, systemStatus, activeMemory]);
+  }, [settings, systemStatus, transcribeAndCommit]);
+  const transcribeWavFile = useCallback(async () => {
+    if (busy || recording || stopRef.current || recordingKindRef.current) return;
+    let picked: PickedWavFile | null;
+    try {
+      picked = await invoke<PickedWavFile | null>("pick_wav_file");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    if (!picked || stopRef.current || recordingKindRef.current) return;
+    const run = new DictationRun((command, requestId) => invoke(command, { requestId }));
+    dictationRunRef.current = run;
+    retainCorrection(textRef.current);
+    try {
+      setBusy(true);
+      setStatus(`Transkribiere „${picked.fileName}“ vollständig lokal …`);
+      const polished = await transcribeAndCommit({
+        run,
+        wavBase64: picked.wavBase64,
+        durationSeconds: picked.durationSeconds,
+        language: settings.language,
+        tone: settings.tone,
+        processing: settings.processing,
+      });
+      if (polished === null) return;
+      setStatus(`„${picked.fileName}“ lokal transkribiert — bereit zum Kopieren oder Einfügen.`);
+    } catch (error) {
+      setStatus(
+        run.cancelled
+          ? "Transkription abgebrochen — der Text bleibt unverändert"
+          : error instanceof Error
+            ? error.message
+            : String(error),
+      );
+    } finally {
+      if (run.cancelled) setStatus("Transkription abgebrochen — der Text bleibt unverändert");
+      if (dictationRunRef.current === run) dictationRunRef.current = null;
+      setBusy(false);
+    }
+  }, [
+    busy,
+    recording,
+    retainCorrection,
+    setStatus,
+    settings.language,
+    settings.processing,
+    settings.tone,
+    transcribeAndCommit,
+  ]);
   // The lost-microphone callback outlives one render, so it calls the newest `stop` through a ref.
   const stopLatestRef = useRef(stop);
   stopLatestRef.current = stop;
@@ -736,6 +822,7 @@ export function useDictation({
     stop,
     startRecording,
     toggleRecording,
+    transcribeWavFile,
     copy,
     autoPaste,
     pasteHistoryText,

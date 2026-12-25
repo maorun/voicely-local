@@ -22,6 +22,7 @@ type WorkspaceViewProps = {
   setSelection: (selection: TextSelection | null) => void;
   toggleRecording: () => Promise<void>;
   toggleShortcut: () => Promise<void>;
+  transcribeWavFile: () => Promise<void>;
   retainCorrection: (current: string) => void;
   rewrite: (action: RewriteAction | UserAction) => void;
   cancelRewrite: () => void;
@@ -57,6 +58,7 @@ export default function WorkspaceView({
   setSelection,
   toggleRecording,
   toggleShortcut,
+  transcribeWavFile,
   retainCorrection,
   rewrite,
   cancelRewrite,
@@ -128,6 +130,14 @@ export default function WorkspaceView({
         <p className="status">{status}</p>
         <button className="shortcut" onClick={toggleShortcut} disabled={!ready}>
           {shortcut ? `${settings.shortcut} ist aktiv` : "Globalen Shortcut aktivieren"}
+        </button>
+        <button
+          type="button"
+          className="wav-import"
+          onClick={transcribeWavFile}
+          disabled={busy || recording || !ready}
+        >
+          WAV-Datei transkribieren
         </button>
       </div>
       <div className="editor card">
