@@ -133,7 +133,11 @@ describe("WorkspaceView raw transcript toggle", () => {
     cleanup();
 
     render(
-      <EditorHarness initialText="Hallo Welt" initialRaw="   \n  " onSelection={() => undefined} />,
+      <EditorHarness
+        initialText="Hallo Welt"
+        initialRaw={"   \n  "}
+        onSelection={() => undefined}
+      />,
     );
     expect(screen.queryByRole("button", { name: /Roh-Transkript/ })).toBeNull();
   });
