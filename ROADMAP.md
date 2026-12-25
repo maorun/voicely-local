@@ -31,14 +31,7 @@ No open entry.
 
 ## Priority 3
 
-### Split src-tauri/src/lib.rs into focused Rust modules
-
-- **Rank:** Feature model. Total 22/40 (dictation 1, privacy 8, harmony 8, safety 5). Effort M. Estimate.
-- **Area:** tech-debt, worker, paste.
-- **Location:** `src-tauri/src/lib.rs`, `src-tauri/src/models.rs`, `src-tauri/src/llm.rs`, `src-tauri/src/paste.rs`, `src-tauri/src/overlay.rs`.
-- **Problem:** `src-tauri/src/lib.rs` holds more than 1 900 lines covering model downloads, SHA-256 checks, Whisper execution, persistent LLM worker lifecycle, overlay placement, voice commands and macOS paste automation.
-- **Goal:** Move model management, LLM worker management, paste automation and overlay helpers into dedicated internal modules under `src-tauri/src/` while keeping every Tauri command signature and unit test unchanged.
-- **Acceptance test:** `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo test --manifest-path src-tauri/Cargo.toml --lib` pass with the same or higher test count and no behavior change.
+No open entry.
 
 ## Priority 4
 
