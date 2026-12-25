@@ -1,3 +1,4 @@
+import { convertEnglishNumbers } from "./englishNumbers";
 import { convertGermanNumbers } from "./germanNumbers";
 
 export type Tone = "neutral" | "professional" | "casual";
@@ -184,6 +185,7 @@ const englishRules: LanguageRules = {
     "please subscribe to my channel",
     "subtitles by the amara.org community",
   ],
+  convertNumbers: convertEnglishNumbers,
 };
 
 const frenchPunctuation: Array<[RegExp, string]> = [

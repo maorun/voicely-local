@@ -118,9 +118,9 @@ describe("polishTranscript numbers", () => {
     );
   });
 
-  it("does not convert numbers for English", () => {
-    expect(polishTranscript("twenty three euro", "neutral", "standard", "", "en")).toBe(
-      "Twenty three euro.",
+  it("does not convert German numbers for English", () => {
+    expect(polishTranscript("dreiundzwanzig euro", "neutral", "standard", "", "en")).toBe(
+      "Dreiundzwanzig euro.",
     );
   });
 });

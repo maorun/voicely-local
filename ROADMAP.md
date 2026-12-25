@@ -36,15 +36,6 @@ No open entry.
 - **Goal:** Add an overlay placement setting ("Am aktiven Fenster" as default, or "Letzte Position merken"). When "Letzte Position merken" is active, store the dragged logical coordinates locally and restore them when they lie inside a connected monitor; fall back to screen center otherwise.
 - **Acceptance test:** A Rust unit test validates saved coordinates against monitor bounds and falls back to center when a monitor is missing.
 
-### Write spoken English numbers as digits
-
-- **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.
-- **Area:** feature, text-cleanup.
-- **Location:** `src/text.ts` (`englishRules`), `src/englishNumbers.ts`, `src/englishNumbers.test.ts`.
-- **Problem:** `germanRules` converts spoken German numbers from 13 into digits, while `englishRules` has no `convertNumbers` function. English dictations keep phrases such as "twenty three dollars" or "two hundred fifty" as words.
-- **Goal:** Add `convertEnglishNumbers` for English number words from 13 to 999 999 at the standard and strong level. Keep the numbers 1 to 12 as words when no unit, time or currency follows. Keep the light level unchanged.
-- **Acceptance test:** Unit tests convert "twenty three dollars" to "23 dollars" and "two hundred fifty" to "250", while "I have two questions" stays unchanged.
-
 ### Keep a persistent Whisper worker during active sessions
 
 - **Rank:** Feature model. Total 28/40 (dictation 10, privacy 9, harmony 6, safety 3). Effort L. Estimate.
