@@ -20,6 +20,7 @@ export default function DictationOverlay() {
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [limitWarning, setLimitWarning] = useState(false);
+  const [profileLabel, setProfileLabel] = useState<string | undefined>(undefined);
   const startedAtRef = useRef(Date.now());
   const phaseRef = useRef<DictationPhase>("idle");
   // Set from the `listening` phase event; the overlay is a separate window and never reads settings itself.
@@ -46,10 +47,15 @@ export default function DictationOverlay() {
         if (!isDictationPhase(next)) return;
         if (next !== "listening") setLevel(0);
         if (next === "listening") {
-          startedAtRef.current = Date.now();
-          setElapsedMs(0);
-          setLimitWarning(false);
+          if (phaseRef.current !== "listening") {
+            startedAtRef.current = Date.now();
+            setElapsedMs(0);
+            setLimitWarning(false);
+          }
           maxRecordingSecondsRef.current = event.payload?.maxRecordingSeconds;
+          setProfileLabel(event.payload?.profileLabel);
+        } else {
+          setProfileLabel(undefined);
         }
         phaseRef.current = next;
         setPhase(next);
@@ -76,7 +82,7 @@ export default function DictationOverlay() {
     return () => window.clearInterval(timer);
   }, [phase]);
 
-  const view = overlayView(phase);
+  const view = overlayView(phase, profileLabel);
   return (
     <div className="dictation-overlay" aria-live="polite" data-phase={phase}>
       <button
@@ -112,6 +118,11 @@ export default function DictationOverlay() {
         <p>{view.label}</p>
         <strong>{view.headline}</strong>
       </div>
+      {view.profileBadge && (
+        <span className="overlay-profile-badge" title={`Aktives App-Profil: ${view.profileBadge}`}>
+          {view.profileBadge}
+        </span>
+      )}
       {phase === "listening" && (
         <span
           className="overlay-elapsed"

@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Show the active app profile in the dictation overlay
-
-- **Rank:** Feature model. Total 29/40 (dictation 7, privacy 8, harmony 7, safety 7). Effort S. Estimate.
-- **Area:** feature, overlay, ui.
-- **Location:** `src/dictationPhase.ts` (`DictationPhaseEvent`), `src/hooks/useDictation.ts` (`emitDictationPhase`), `src/DictationOverlay.tsx`, `src/dictationPhase.test.ts`.
-- **Problem:** When an app profile overrides the tone, language or automatic paste, the dictation overlay gives no sign that a profile is active. The user sees the override only after the dictation ends.
-- **Goal:** Pass an optional `profileLabel` (the matched app name and language code, never dictated text) in the `listening` phase event and show it as a compact badge in the overlay.
-- **Acceptance test:** Unit tests in `src/dictationPhase.test.ts` verify the overlay presentation with and without a profile label. Without a matched profile, the overlay stays unchanged.
-
 ### Keep the dragged overlay position across dictations
 
 - **Rank:** Feature model. Total 28/40 (dictation 6, privacy 9, harmony 7, safety 6). Effort S. Estimate.

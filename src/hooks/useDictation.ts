@@ -29,6 +29,7 @@ import {
 } from "../correctionMemory";
 import {
   DICTATION_PHASE_EVENT,
+  formatProfileLabel,
   type DictationPhase,
   type DictationPhaseEvent,
 } from "../dictationPhase";
@@ -49,8 +50,16 @@ import { containsSelfCorrection, polishTranscript } from "../text";
 import { dictationRequest } from "../vocabulary";
 
 /** Tells the floating overlay whether the app records or processes the recording locally. */
-function emitDictationPhase(phase: DictationPhase, maxRecordingSeconds?: number) {
-  const payload: DictationPhaseEvent = { phase, maxRecordingSeconds };
+function emitDictationPhase(
+  phase: DictationPhase,
+  maxRecordingSeconds?: number,
+  profileLabel?: string,
+) {
+  const payload: DictationPhaseEvent = {
+    phase,
+    maxRecordingSeconds,
+    ...(profileLabel ? { profileLabel } : {}),
+  };
   void emit(DICTATION_PHASE_EVENT, payload);
 }
 
@@ -483,7 +492,19 @@ export function useDictation({
       // timeout guard above; only a toggle recording can be forgotten and needs the hard stop.
       const maxRecordingSeconds =
         settings.recordingMode === "toggle" ? settings.maxRecordingMinutes * 60 : undefined;
+      const profilePromise = sessionProfileRef.current;
       emitDictationPhase("listening", maxRecordingSeconds);
+      void profilePromise?.then((profile) => {
+        const profileLabel = formatProfileLabel(profile);
+        if (
+          profileLabel &&
+          recordingKindRef.current === "dictation" &&
+          sessionProfileRef.current === profilePromise &&
+          stopRef.current
+        ) {
+          emitDictationPhase("listening", maxRecordingSeconds, profileLabel);
+        }
+      });
       if (maxRecordingSeconds !== undefined) {
         // A forgotten toggle recording would otherwise grow in memory without end, so a hard stop always
         // applies, independent of the silence timeout. The callback reads `stopLatestRef` so a later `stop`
