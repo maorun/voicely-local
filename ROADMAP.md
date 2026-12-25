@@ -74,15 +74,6 @@ No open entry.
 - **Goal:** Move model management, LLM worker management, paste automation and overlay helpers into dedicated internal modules under `src-tauri/src/` while keeping every Tauri command signature and unit test unchanged.
 - **Acceptance test:** `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo test --manifest-path src-tauri/Cargo.toml --lib` pass with the same or higher test count and no behavior change.
 
-### Save a redacted local diagnostic bundle to a file
-
-- **Rank:** Feature model. Total 21/40 (dictation 2, privacy 9, harmony 5, safety 5). Effort S. Estimate.
-- **Area:** privacy, ui, settings.
-- **Location:** `src/views/DiagnosticsView.tsx`, `src/hooks/useDiagnostics.ts`, `src-tauri/src/lib.rs` (`read_diagnostic_log`, `append_diagnostic_log`).
-- **Problem:** To share a local worker or download fault, the user must copy raw text from `DiagnosticsView` without app version, active model IDs or readiness flags, and without a save dialog.
-- **Goal:** Add a "Diagnose speichern" button that writes the local diagnostic log plus non-sensitive environment info (app version, active model IDs, readiness flags, never transcripts or home-directory usernames) to a user-selected `.txt` file via Rust save dialog.
-- **Acceptance test:** A Rust unit test checks that the generated diagnostic bundle strips home-directory usernames from paths and includes the app version and readiness flags.
-
 ## Priority 4
 
 ### Transcribe a local WAV file from disk
