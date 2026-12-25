@@ -4,6 +4,7 @@ import {
   isTrayAction,
   pasteLastEnabled,
   pasteLastEntry,
+  runPasteLastCommand,
   trayRoute,
   trayStateFor,
 } from "./trayState";
@@ -118,5 +119,42 @@ describe("paste last dictation", () => {
     expect(seen).toEqual(["neu"]);
     await vi.runAllTimersAsync();
     expect(state.content).toBe("vorher");
+  });
+
+  it("blocks the paste-last voice command when Accessibility permission is missing", async () => {
+    const paste = vi.fn(async () => true);
+    const result = await runPasteLastCommand([{ text: "neu" }], false, paste);
+    expect(result.status).toBe("blocked");
+    if (result.status === "blocked") {
+      expect(result.reason).toBe("no-accessibility");
+      expect(result.message).toContain("Bedienungshilfen");
+    }
+    expect(paste).not.toHaveBeenCalled();
+  });
+
+  it("blocks the paste-last voice command when the history is empty", async () => {
+    const paste = vi.fn(async () => true);
+    const result = await runPasteLastCommand([], true, paste);
+    expect(result.status).toBe("blocked");
+    if (result.status === "blocked") {
+      expect(result.reason).toBe("empty-history");
+      expect(result.message).toContain("Verlauf");
+    }
+    expect(paste).not.toHaveBeenCalled();
+  });
+
+  it("pastes the newest history entry through the voice command when allowed", async () => {
+    const paste = vi.fn(async () => true);
+    const result = await runPasteLastCommand([{ text: "aktuell" }, { text: "älter" }], true, paste);
+    expect(result).toEqual({ status: "pasted" });
+    expect(paste).toHaveBeenCalledTimes(1);
+    expect(paste).toHaveBeenCalledWith("aktuell");
+  });
+
+  it("reports failure when the paste handler returns false", async () => {
+    const paste = vi.fn(async () => false);
+    const result = await runPasteLastCommand([{ text: "aktuell" }], true, paste);
+    expect(result).toEqual({ status: "failed" });
+    expect(paste).toHaveBeenCalledWith("aktuell");
   });
 });

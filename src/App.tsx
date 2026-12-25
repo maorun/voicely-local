@@ -103,6 +103,8 @@ export default function App() {
     setStatus,
     setToast,
     microphonePermission: microphone.microphonePermission,
+    accessibilityGranted: systemStatus?.accessibilityGranted ?? false,
+    history: history.history,
     recordingCommand,
     setRecordingCommand,
     dictation,

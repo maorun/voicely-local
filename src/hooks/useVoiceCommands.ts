@@ -13,12 +13,14 @@ import { recordWav } from "../audio";
 import { pruneStalePasteTarget } from "../pasteTarget";
 import type { Settings } from "../settings";
 import { acceleratorFromKeyboardEvent, type ShortcutState } from "../shortcuts";
+import { runPasteLastCommand } from "../trayState";
 import { commandRequest } from "../vocabulary";
 import type { Toast } from "./useToast";
 import type { useDictation } from "./useDictation";
 import type { useShortcutRegistrations } from "./useShortcutRegistrations";
 
 type TranscriptionResponse = { text: string; language: string };
+type VoiceCommandResult = { kind: "openedApp"; message: string } | { kind: "pasteLast" };
 
 /** Owns the voice command recording, the command shortcut editor and the custom app commands. */
 export function useVoiceCommands({
@@ -27,6 +29,8 @@ export function useVoiceCommands({
   setStatus,
   setToast,
   microphonePermission,
+  accessibilityGranted,
+  history,
   recordingCommand,
   setRecordingCommand,
   dictation,
@@ -38,17 +42,30 @@ export function useVoiceCommands({
   setStatus: (message: string) => void;
   setToast: (toast: Toast) => void;
   microphonePermission: PermissionState | "unsupported";
+  accessibilityGranted: boolean;
+  history: ReadonlyArray<{ text: string }>;
   recordingCommand: boolean;
   setRecordingCommand: Dispatch<SetStateAction<boolean>>;
   dictation: Pick<
     ReturnType<typeof useDictation>,
-    "recordingKindRef" | "pendingStopRef" | "silenceStartedAtRef" | "stopRef" | "setRecording"
+    | "recordingKindRef"
+    | "pendingStopRef"
+    | "silenceStartedAtRef"
+    | "stopRef"
+    | "setRecording"
+    | "pasteHistoryText"
   >;
   registrations: ReturnType<typeof useShortcutRegistrations>;
   commandShortcutActionRef: MutableRefObject<(state: ShortcutState) => void>;
 }) {
-  const { recordingKindRef, pendingStopRef, silenceStartedAtRef, stopRef, setRecording } =
-    dictation;
+  const {
+    recordingKindRef,
+    pendingStopRef,
+    silenceStartedAtRef,
+    stopRef,
+    setRecording,
+    pasteHistoryText,
+  } = dictation;
   const { setCommandShortcut, commandShortcutRegistration } = registrations;
   const [capturingCommandShortcut, setCapturingCommandShortcut] = useState(false);
   const [commandShortcutDraft, setCommandShortcutDraft] = useState(settings.commandShortcut);
@@ -56,6 +73,12 @@ export function useVoiceCommands({
   const [commandEditIndex, setCommandEditIndex] = useState<number | null>(null);
   const [commandEditDraft, setCommandEditDraft] = useState({ phrase: "", appPath: "" });
   const commandPushHeldRef = useRef(false);
+  const historyRef = useRef(history);
+  const accessibilityGrantedRef = useRef(accessibilityGranted);
+  const pasteHistoryTextRef = useRef(pasteHistoryText);
+  historyRef.current = history;
+  accessibilityGrantedRef.current = accessibilityGranted;
+  pasteHistoryTextRef.current = pasteHistoryText;
   // An import changes the saved shortcut, so the draft follows it.
   useEffect(() => setCommandShortcutDraft(settings.commandShortcut), [settings.commandShortcut]);
   const stopCommand = useCallback(async () => {
@@ -90,12 +113,25 @@ export function useVoiceCommands({
       });
       const output = transcription.text;
       setStatus("Führe Befehl aus …");
-      const result = await invoke<string>("execute_voice_command", {
+      const result = await invoke<VoiceCommandResult>("execute_voice_command", {
         command: output,
         customApps: settings.customAppCommands,
       });
-      setStatus(result);
-      setToast({ title: "Befehl ausgeführt", subtitle: output });
+      if (result.kind === "pasteLast") {
+        const outcome = await runPasteLastCommand(
+          historyRef.current,
+          accessibilityGrantedRef.current,
+          pasteHistoryTextRef.current,
+        );
+        if (outcome.status === "blocked") {
+          setStatus(outcome.message);
+        } else if (outcome.status === "pasted") {
+          setToast({ title: "Befehl ausgeführt", subtitle: output });
+        }
+      } else {
+        setStatus(result.message);
+        setToast({ title: "Befehl ausgeführt", subtitle: output });
+      }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {

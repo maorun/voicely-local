@@ -63,3 +63,40 @@ export async function pasteLastEntry(
   await paste(text);
   return true;
 }
+
+export type PasteLastResult =
+  | { status: "pasted" }
+  | { status: "failed" }
+  | { status: "blocked"; reason: "no-accessibility" | "empty-history"; message: string };
+
+/**
+ * Pastes the newest history entry only when Accessibility permission is granted and the history is
+ * non-empty. Returns a typed result so voice commands can surface a clear status message.
+ */
+export async function runPasteLastCommand(
+  history: ReadonlyArray<{ text: string }>,
+  accessibilityGranted: boolean,
+  paste: (text: string) => Promise<unknown>,
+): Promise<PasteLastResult> {
+  if (!accessibilityGranted) {
+    return {
+      status: "blocked",
+      reason: "no-accessibility",
+      message:
+        "Bedienungshilfen fehlen — bitte erlaube Voicely den Zugriff in den Systemeinstellungen.",
+    };
+  }
+  let pastedOk = true;
+  const pasted = await pasteLastEntry(history, async (text) => {
+    const result = await paste(text);
+    if (result === false) pastedOk = false;
+  });
+  if (!pasted) {
+    return {
+      status: "blocked",
+      reason: "empty-history",
+      message: "Kein Diktat im Verlauf vorhanden.",
+    };
+  }
+  return pastedOk ? { status: "pasted" } : { status: "failed" };
+}
