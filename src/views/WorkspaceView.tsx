@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { matchEditorShortcut } from "../editorShortcuts";
 import type { TextSelection } from "../insertAtCursor";
 import type { RewriteAction } from "../hooks/useDictation";
 import type { Settings, TranslationLanguage } from "../settings";
@@ -66,6 +67,24 @@ export default function WorkspaceView({
 }: WorkspaceViewProps) {
   const [showRaw, setShowRaw] = useState(false);
   const hasRaw = raw.trim().length > 0;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = matchEditorShortcut(event, {
+        hasText: text.length > 0,
+        busy,
+        rewriting,
+        canUndoRewrite,
+      });
+      if (!action) return;
+      event.preventDefault();
+      if (action === "paste") autoPaste();
+      else if (action === "copy") copy();
+      else undoRewrite();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [text, busy, rewriting, canUndoRewrite, autoPaste, copy, undoRewrite]);
 
   function clearEditor() {
     setText("");
@@ -215,7 +234,11 @@ export default function WorkspaceView({
             </button>
           )}
           {canUndoRewrite && !rewriting && (
-            <button className="undo-rewrite" onClick={undoRewrite}>
+            <button
+              className="undo-rewrite"
+              onClick={undoRewrite}
+              title="Letzte Umformulierung rückgängig machen (⇧⌘Z)"
+            >
               Rückgängig
             </button>
           )}
@@ -231,10 +254,20 @@ export default function WorkspaceView({
             <button className="clear" onClick={clearEditor} disabled={!text || busy}>
               Leeren
             </button>
-            <button className="paste" onClick={autoPaste} disabled={!text || busy}>
+            <button
+              className="paste"
+              onClick={autoPaste}
+              disabled={!text || busy}
+              title="In aktive App einfügen (⌘↩)"
+            >
               In aktive App einfügen
             </button>
-            <button className="copy" onClick={copy} disabled={!text}>
+            <button
+              className="copy"
+              onClick={copy}
+              disabled={!text}
+              title="In Zwischenablage kopieren (⇧⌘C)"
+            >
               Kopieren ↗
             </button>
           </span>
