@@ -65,15 +65,6 @@ No open entry.
 - **Goal:** Add window-scoped keyboard shortcuts (`Command+Return` to paste into the active app, `Command+Shift+C` to copy, and `Command+Shift+Z` to undo the last rewrite) and show the hints in button tooltips.
 - **Acceptance test:** Unit tests for the key matcher map each combination to its action and ignore events when the editor is empty or busy.
 
-### Import and export the personal dictionary as plain text
-
-- **Rank:** Feature model. Total 23/40 (dictation 4, privacy 8, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** dictionary, settings, ui.
-- **Location:** `src/DictionaryEditor.tsx`, `src/text.ts` (`dictionaryRulesFromText`, `validateDictionaryRules`), `src-tauri/src/lib.rs`.
-- **Problem:** Users with many technical terms or team names must enter dictionary rules one row at a time in `DictionaryEditor`, or export all settings together.
-- **Goal:** Add local "Importieren" and "Exportieren" buttons in `DictionaryEditor` for `.txt` files (`spoken => written` lines) via Rust file dialogs. Validate each imported line, skip duplicates and report how many rules were added or skipped.
-- **Acceptance test:** Unit tests merge imported rules into an existing dictionary, skip duplicates and invalid lines and keep existing valid rules intact.
-
 ### Switch the microphone from the menu-bar tray menu
 
 - **Rank:** Feature model. Total 23/40 (dictation 6, privacy 7, harmony 5, safety 5). Effort M. Estimate.

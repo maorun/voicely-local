@@ -549,6 +549,32 @@ async fn import_settings_file(app: AppHandle) -> Result<Option<String>, String> 
         read_settings_import(&path.into_path().map_err(|e| e.to_string())?).map(Some)
     }).await.map_err(|e| e.to_string())?
 }
+// The dictionary export reuses the atomic write. Rust opens the dialog, so the WebView never chooses the path.
+#[tauri::command]
+async fn export_dictionary_file(app: AppHandle, content: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if content.len() > 1024 * 1024 { return Err("Der Export ist zu groß.".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file()
+            .set_file_name("voicely-woerterbuch.txt")
+            .add_filter("Text", &["txt"])
+            .blocking_save_file();
+        let Some(path) = picked else { return Ok(false) };
+        let target = history_export_target(path.into_path().map_err(|e| e.to_string())?, "txt");
+        write_export_atomically(&target, &content)?;
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
+// Returns None when the user cancels the dialog. The frontend validates and merges the imported lines.
+#[tauri::command]
+async fn import_dictionary_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file().add_filter("Text", &["txt"]).blocking_pick_file();
+        let Some(path) = picked else { return Ok(None) };
+        read_settings_import(&path.into_path().map_err(|e| e.to_string())?).map(Some)
+    }).await.map_err(|e| e.to_string())?
+}
 #[tauri::command]
 fn clear_diagnostic_log(app: AppHandle) { if let Ok(cache) = app.path().app_cache_dir() { let _ = fs::remove_file(cache.join("diagnostics.log")); } }
 
@@ -1392,7 +1418,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.

@@ -491,6 +491,67 @@ export function parseDictionary(dictionary: string): DictionaryEntry[] {
   });
 }
 
+export type DictionaryImportResult = {
+  dictionary: string;
+  added: number;
+  skippedDuplicates: number;
+  skippedInvalid: number;
+};
+
+/**
+ * Merges plain-text dictionary rules into an existing dictionary.
+ * Blank lines and `#` comments in the imported text are skipped silently.
+ * Invalid lines and duplicate spoken forms (case- and whitespace-normalized) are skipped and counted.
+ * All existing valid rules stay intact.
+ */
+export function mergeDictionaryImport(
+  existingDictionary: string,
+  importedText: string,
+): DictionaryImportResult {
+  const existingRules = dictionaryRulesFromText(existingDictionary);
+  const existingIssues = validateDictionaryRules(existingRules);
+  const kept: string[] = [];
+  const seen = new Set<string>();
+  existingRules.forEach((rule, index) => {
+    if (existingIssues[index] !== null) return;
+    const trimmed = rule.trim();
+    kept.push(trimmed);
+    if (!isCommentRule(trimmed)) {
+      const parsed = parseDictionaryRule(trimmed);
+      if (typeof parsed !== "string") seen.add(spokenKey(parsed.spoken));
+    }
+  });
+
+  let added = 0;
+  let skippedDuplicates = 0;
+  let skippedInvalid = 0;
+
+  for (const line of importedText.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || isCommentRule(trimmed)) continue;
+    const parsed = parseDictionaryRule(trimmed);
+    if (typeof parsed === "string") {
+      skippedInvalid += 1;
+      continue;
+    }
+    const key = spokenKey(parsed.spoken);
+    if (seen.has(key)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    seen.add(key);
+    kept.push(trimmed);
+    added += 1;
+  }
+
+  return {
+    dictionary: kept.join("\n"),
+    added,
+    skippedDuplicates,
+    skippedInvalid,
+  };
+}
+
 function applyDictionary(text: string, dictionary: string) {
   if (!dictionary) return text;
   return parseDictionary(dictionary).reduce(
