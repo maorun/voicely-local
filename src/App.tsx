@@ -207,6 +207,7 @@ export default function App() {
         setSelection={dictation.setSelection}
         toggleRecording={dictation.toggleRecording}
         toggleShortcut={shortcutSettings.toggleShortcut}
+        transcribeWavFile={dictation.transcribeWavFile}
         retainCorrection={memory.retainCorrection}
         rewrite={dictation.rewrite}
         cancelRewrite={dictation.cancelRewrite}

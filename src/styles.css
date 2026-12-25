@@ -299,7 +299,8 @@ button:disabled {
   min-height: 20px;
   color: var(--text-soft);
 }
-.shortcut {
+.shortcut,
+.wav-import {
   display: block;
   margin: 24px auto 0;
   border: 1px solid var(--border-strong);
@@ -309,6 +310,9 @@ button:disabled {
   padding: 10px 13px;
   font: 500 11px "DM Mono";
   cursor: pointer;
+}
+.wav-import {
+  margin-top: 10px;
 }
 .editor select,
 .settings select,

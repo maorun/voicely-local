@@ -685,6 +685,111 @@ async fn import_dictionary_file(app: AppHandle) -> Result<Option<String>, String
         read_settings_import(&path.into_path().map_err(|e| e.to_string())?).map(Some)
     }).await.map_err(|e| e.to_string())?
 }
+
+/// Maximum WAV file size accepted for local file transcription (100 MB).
+const MAX_WAV_FILE_BYTES: usize = 100 * 1024 * 1024;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickedWavFile {
+    wav_base64: String,
+    duration_seconds: f64,
+    file_name: String,
+}
+
+/// Validates a 16 kHz mono 16-bit PCM WAV buffer against `max_bytes` and returns its audio duration in seconds.
+fn validate_wav_bytes(data: &[u8], max_bytes: usize) -> Result<f64, String> {
+    if data.len() > max_bytes {
+        if max_bytes >= 1024 * 1024 {
+            return Err(format!("Die WAV-Datei ist zu groß (maximal {} MB).", max_bytes / (1024 * 1024)));
+        }
+        return Err("Die WAV-Datei ist zu groß.".into());
+    }
+    if data.len() < 44 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+        return Err("Die Datei ist keine gültige WAV-Datei.".into());
+    }
+    let mut index = 12_usize;
+    let mut format = None;
+    let mut data_len = None;
+    while index + 8 <= data.len() {
+        let id = &data[index..index + 4];
+        let length = u32::from_le_bytes(data[index + 4..index + 8].try_into().unwrap()) as usize;
+        index += 8;
+        let Some(chunk_end) = index.checked_add(length) else {
+            return Err("Beschädigte WAV-Datei.".into());
+        };
+        if chunk_end > data.len() {
+            return Err("Beschädigte WAV-Datei.".into());
+        }
+        if id == b"fmt " && length >= 16 {
+            let encoding = u16::from_le_bytes(data[index..index + 2].try_into().unwrap());
+            let channels = u16::from_le_bytes(data[index + 2..index + 4].try_into().unwrap());
+            let sample_rate = u32::from_le_bytes(data[index + 4..index + 8].try_into().unwrap());
+            let bits_per_sample = u16::from_le_bytes(data[index + 14..index + 16].try_into().unwrap());
+            format = Some((encoding, channels, sample_rate, bits_per_sample));
+        }
+        if id == b"data" {
+            data_len = Some(length);
+        }
+        let Some(next) = chunk_end.checked_add(length % 2) else {
+            return Err("Beschädigte WAV-Datei.".into());
+        };
+        index = next;
+    }
+    let (encoding, channels, sample_rate, bits_per_sample) = format.ok_or("WAV-Formatinformationen fehlen.")?;
+    if encoding != 1 || channels != 1 || sample_rate != 16_000 || bits_per_sample != 16 {
+        return Err("Erwartet wird eine 16-kHz-Mono-WAV-Datei mit 16-Bit-PCM.".into());
+    }
+    let data_len = data_len.ok_or("WAV-Audiodaten fehlen.")?;
+    if data_len < 2 {
+        return Err("Die WAV-Datei enthält keine Audiodaten.".into());
+    }
+    let sample_count = data_len / 2;
+    Ok(sample_count as f64 / 16_000.0)
+}
+
+fn read_wav_file(path: &std::path::Path, max_bytes: usize) -> Result<PickedWavFile, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("Die Auswahl ist keine Datei.".into());
+    }
+    if meta.len() > max_bytes as u64 {
+        if max_bytes >= 1024 * 1024 {
+            return Err(format!("Die WAV-Datei ist zu groß (maximal {} MB).", max_bytes / (1024 * 1024)));
+        }
+        return Err("Die WAV-Datei ist zu groß.".into());
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .map_err(|e| e.to_string())?
+        .take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Die WAV-Datei konnte nicht gelesen werden: {e}"))?;
+    let duration_seconds = validate_wav_bytes(&bytes, max_bytes)?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("audio.wav")
+        .to_string();
+    Ok(PickedWavFile {
+        wav_base64: STANDARD.encode(&bytes),
+        duration_seconds,
+        file_name,
+    })
+}
+
+/// Opens a native `.wav` file picker, validates the 16 kHz mono 16-bit PCM WAV file and returns its base64 payload.
+/// Returns `None` when the user cancels the dialog.
+#[tauri::command]
+async fn pick_wav_file(app: AppHandle) -> Result<Option<PickedWavFile>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file().add_filter("WAV-Audio", &["wav"]).blocking_pick_file();
+        let Some(path) = picked else { return Ok(None) };
+        read_wav_file(&path.into_path().map_err(|e| e.to_string())?, MAX_WAV_FILE_BYTES).map(Some)
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn clear_diagnostic_log(app: AppHandle) { if let Ok(cache) = app.path().app_cache_dir() { let _ = fs::remove_file(cache.join("diagnostics.log")); } }
 
@@ -1539,7 +1644,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_diagnostic_bundle, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, set_tray_microphones, learned_vocabulary, check_latest_release])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_diagnostic_bundle, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, pick_wav_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, set_tray_microphones, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -2229,5 +2334,62 @@ mod tests {
         assert!(bundle.contains("~/Library/Caches/com.voicely.local/diagnostics.log"));
         assert!(!bundle.contains("/Users/marco"));
         assert!(!bundle.contains("marco"));
+    }
+
+    fn build_test_wav(encoding: u16, channels: u16, sample_rate: u32, bits_per_sample: u16, samples: &[i16]) -> Vec<u8> {
+        let data_len = (samples.len() * 2) as u32;
+        let byte_rate = sample_rate * u32::from(channels) * u32::from(bits_per_sample) / 8;
+        let block_align = channels * bits_per_sample / 8;
+        let mut bytes = Vec::with_capacity(44 + data_len as usize);
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16_u32.to_le_bytes());
+        bytes.extend_from_slice(&encoding.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&byte_rate.to_le_bytes());
+        bytes.extend_from_slice(&block_align.to_le_bytes());
+        bytes.extend_from_slice(&bits_per_sample.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_len.to_le_bytes());
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn validate_wav_bytes_rejects_non_wav_and_oversized_files() {
+        let err = validate_wav_bytes(b"not a wav file", MAX_WAV_FILE_BYTES).unwrap_err();
+        assert!(err.contains("keine gültige WAV-Datei"), "unexpected error: {err}");
+
+        let valid = build_test_wav(1, 1, 16_000, 16, &[0_i16; 1_600]);
+        let err = validate_wav_bytes(&valid, 64).unwrap_err();
+        assert!(err.contains("zu groß"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn validate_wav_bytes_rejects_wrong_format_and_empty_audio() {
+        let stereo = build_test_wav(1, 2, 16_000, 16, &[0_i16; 1_600]);
+        assert!(validate_wav_bytes(&stereo, MAX_WAV_FILE_BYTES).is_err());
+
+        let wrong_rate = build_test_wav(1, 1, 44_100, 16, &[0_i16; 1_600]);
+        assert!(validate_wav_bytes(&wrong_rate, MAX_WAV_FILE_BYTES).is_err());
+
+        let float_pcm = build_test_wav(3, 1, 16_000, 16, &[0_i16; 1_600]);
+        assert!(validate_wav_bytes(&float_pcm, MAX_WAV_FILE_BYTES).is_err());
+
+        let empty = build_test_wav(1, 1, 16_000, 16, &[]);
+        assert!(validate_wav_bytes(&empty, MAX_WAV_FILE_BYTES).is_err());
+    }
+
+    #[test]
+    fn validate_wav_bytes_accepts_valid_16khz_mono_pcm_and_returns_duration() {
+        // 24_000 samples at 16 kHz = 1.5 seconds.
+        let valid = build_test_wav(1, 1, 16_000, 16, &[100_i16; 24_000]);
+        let duration = validate_wav_bytes(&valid, MAX_WAV_FILE_BYTES).expect("valid wav");
+        assert!((duration - 1.5).abs() < 1e-6, "expected 1.5s, got {duration}");
     }
 }

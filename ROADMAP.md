@@ -49,14 +49,7 @@ No open entry.
 
 ## Priority 4
 
-### Transcribe a local WAV file from disk
-
-- **Rank:** Feature model. Total 19/40 (dictation 5, privacy 8, harmony 4, safety 2). Effort M. Estimate.
-- **Area:** feature, whisper, audio.
-- **Location:** `src/views/WorkspaceView.tsx`, `src-tauri/src/lib.rs` (`transcribe_local`), `src-tauri/src/bin/whisper-worker.rs`.
-- **Problem:** Voicely transcribes only live microphone recordings. A user with a local 16 kHz mono WAV voice memo cannot transcribe it locally inside Voicely.
-- **Goal:** Add a "WAV-Datei transkribieren" button that opens a local file picker through Rust, validates the WAV header and size limit, runs `whisper-worker` with the active Whisper model and places the polished text into the editor and local history.
-- **Acceptance test:** A Rust unit test rejects non-WAV files and oversized files cleanly, and a valid short WAV produces a transcript through the worker path.
+No open entry.
 
 ## Priority 5
 

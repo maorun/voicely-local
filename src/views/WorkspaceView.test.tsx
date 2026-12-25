@@ -29,22 +29,28 @@ function EditorHarness({
   initialText,
   initialRaw = "",
   initialUndo = null,
+  ready = true,
+  recording = false,
   busy = false,
   rewriting = false,
   onSelection,
   onAutoPaste = () => undefined,
   onCopy = () => undefined,
   onUndoRewrite = () => undefined,
+  onTranscribeWavFile,
 }: {
   initialText: string;
   initialRaw?: string;
   initialUndo?: RewriteUndo | null;
+  ready?: boolean;
+  recording?: boolean;
   busy?: boolean;
   rewriting?: boolean;
   onSelection: (selection: TextSelection | null) => void;
   onAutoPaste?: () => void;
   onCopy?: () => void;
   onUndoRewrite?: () => void;
+  onTranscribeWavFile?: () => Promise<void>;
 }) {
   const [text, setTextState] = useState(initialText);
   const [raw, setRaw] = useState(initialRaw);
@@ -59,9 +65,9 @@ function EditorHarness({
     <WorkspaceView
       settings={DEFAULT_SETTINGS}
       update={() => undefined}
-      ready={true}
+      ready={ready}
       status="Bereit"
-      recording={false}
+      recording={recording}
       busy={busy}
       rewriting={rewriting}
       modelWarming={false}
@@ -73,6 +79,7 @@ function EditorHarness({
       setSelection={onSelection}
       toggleRecording={async () => undefined}
       toggleShortcut={async () => undefined}
+      transcribeWavFile={onTranscribeWavFile ?? (async () => undefined)}
       retainCorrection={() => undefined}
       rewrite={() => undefined}
       cancelRewrite={() => undefined}
@@ -296,5 +303,54 @@ describe("WorkspaceView window keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
     expect(onAutoPaste).not.toHaveBeenCalled();
     expect(onUndoRewrite).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspaceView WAV file transcription", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders WAV-Datei transkribieren and invokes transcribeWavFile on click", () => {
+    const onTranscribeWavFile = vi.fn(async () => undefined);
+    render(
+      <EditorHarness
+        initialText=""
+        onSelection={() => undefined}
+        onTranscribeWavFile={onTranscribeWavFile}
+      />,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "WAV-Datei transkribieren",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    fireEvent.click(button);
+    expect(onTranscribeWavFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables WAV-Datei transkribieren while busy, recording, or not ready", () => {
+    render(<EditorHarness initialText="" busy={true} onSelection={() => undefined} />);
+    expect(
+      (screen.getByRole("button", { name: "WAV-Datei transkribieren" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    cleanup();
+
+    render(<EditorHarness initialText="" recording={true} onSelection={() => undefined} />);
+    expect(
+      (screen.getByRole("button", { name: "WAV-Datei transkribieren" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    cleanup();
+
+    render(<EditorHarness initialText="" ready={false} onSelection={() => undefined} />);
+    expect(
+      (screen.getByRole("button", { name: "WAV-Datei transkribieren" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });
