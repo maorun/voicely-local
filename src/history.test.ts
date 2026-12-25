@@ -550,16 +550,11 @@ describe("historyLanguages and filterHistory", () => {
   });
 
   it("combines pinnedOnly, language, and text search across text and raw fields", () => {
-    expect(
-      filterHistory(entries, { pinnedOnly: true, language: "en", query: "  world " }).map(
-        (item) => item.id,
-      ),
-    ).toEqual(["en-pinned"]);
-    expect(
-      filterHistory(entries, { language: "en", query: "keyword" }).map((item) => item.id),
-    ).toEqual(["en-plain"]);
-    expect(
-      filterHistory(entries, { pinnedOnly: true, language: "de", query: "entwurf" }),
-    ).toEqual([]);
+    const matched = filterHistory(entries, { pinnedOnly: true, language: "en", query: "  world " });
+    expect(matched.map((item) => item.id)).toEqual(["en-pinned"]);
+    const rawMatch = filterHistory(entries, { language: "en", query: "keyword" });
+    expect(rawMatch.map((item) => item.id)).toEqual(["en-plain"]);
+    const none = filterHistory(entries, { pinnedOnly: true, language: "de", query: "entwurf" });
+    expect(none).toEqual([]);
   });
 });
