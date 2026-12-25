@@ -47,15 +47,6 @@ No open entry.
 - **Goal:** Add window-scoped keyboard shortcuts (`Command+Return` to paste into the active app, `Command+Shift+C` to copy, and `Command+Shift+Z` to undo the last rewrite) and show the hints in button tooltips.
 - **Acceptance test:** Unit tests for the key matcher map each combination to its action and ignore events when the editor is empty or busy.
 
-### Switch the microphone from the menu-bar tray menu
-
-- **Rank:** Feature model. Total 23/40 (dictation 6, privacy 7, harmony 5, safety 5). Effort M. Estimate.
-- **Area:** tray, audio, ui.
-- **Location:** `src-tauri/src/tray.rs`, `src/hooks/useTrayIntegration.ts`, `src/hooks/useMicrophone.ts`.
-- **Problem:** Switching between the built-in microphone and a headset requires opening the main window and expanding the settings drawer.
-- **Goal:** Add a "Mikrofon" submenu to the tray menu that lists "Systemstandard" and the detected input devices, marks the active device and updates `settings.microphoneId` when idle. Keep device names local only.
-- **Acceptance test:** A Rust unit test builds the tray microphone submenu with a check mark on the active device and disables switching while a recording runs.
-
 ### Split src-tauri/src/lib.rs into focused Rust modules
 
 - **Rank:** Feature model. Total 22/40 (dictation 1, privacy 8, harmony 8, safety 5). Effort M. Estimate.

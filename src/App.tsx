@@ -126,6 +126,9 @@ export default function App() {
     accessibilityGranted: systemStatus?.accessibilityGranted ?? false,
     pasteLast: () =>
       pasteLastEntry(history.history, dictation.pasteHistoryText).then(() => undefined),
+    microphones: microphone.microphones,
+    microphoneId: settings.microphoneId,
+    onSelectMicrophone: (microphoneId) => update("microphoneId", microphoneId),
   });
   const settingsTransfer = useSettingsTransfer({
     settings,

@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClipboardPaster } from "./clipboard";
 import {
+  buildTrayMicrophonePayload,
   isTrayAction,
   pasteLastEnabled,
   pasteLastEntry,
+  resolveTrayMicrophoneSelection,
   runPasteLastCommand,
+  trayMicrophoneSwitchEnabled,
   trayRoute,
   trayStateFor,
 } from "./trayState";
@@ -156,5 +159,58 @@ describe("paste last dictation", () => {
     const result = await runPasteLastCommand([{ text: "aktuell" }], true, paste);
     expect(result).toEqual({ status: "failed" });
     expect(paste).toHaveBeenCalledWith("aktuell");
+  });
+});
+
+describe("tray microphone switching", () => {
+  it("enables switching only while idle", () => {
+    expect(trayMicrophoneSwitchEnabled({ recording: false, busy: false })).toBe(true);
+    expect(
+      trayMicrophoneSwitchEnabled({ recording: false, busy: false, recordingCommand: false }),
+    ).toBe(true);
+    expect(trayMicrophoneSwitchEnabled({ recording: true, busy: false })).toBe(false);
+    expect(trayMicrophoneSwitchEnabled({ recording: false, busy: true })).toBe(false);
+    expect(
+      trayMicrophoneSwitchEnabled({ recording: false, busy: false, recordingCommand: true }),
+    ).toBe(false);
+  });
+
+  it("builds a deduplicated microphone payload and falls back to default for unknown ids", () => {
+    const devices = [
+      { deviceId: "default", label: "System Default" },
+      { deviceId: "builtin", label: " MacBook Pro Mikrofon " },
+      { deviceId: "headset", label: "" },
+      { deviceId: "headset", label: "Duplicate" },
+      { deviceId: "  ", label: "Blank ID" },
+    ];
+    expect(buildTrayMicrophonePayload(devices, "headset", true)).toEqual({
+      devices: [
+        { id: "builtin", label: "MacBook Pro Mikrofon" },
+        { id: "headset", label: "Mikrofon 2" },
+      ],
+      selectedId: "headset",
+      enabled: true,
+    });
+    expect(buildTrayMicrophonePayload(devices, "removed-mic", false)).toEqual({
+      devices: [
+        { id: "builtin", label: "MacBook Pro Mikrofon" },
+        { id: "headset", label: "Mikrofon 2" },
+      ],
+      selectedId: "default",
+      enabled: false,
+    });
+  });
+
+  it("gates microphone selection while recording or busy and rejects unknown devices", () => {
+    const devices = [
+      { deviceId: "builtin", label: "MacBook Pro Mikrofon" },
+      { deviceId: "headset", label: "USB Headset" },
+    ];
+    expect(resolveTrayMicrophoneSelection("headset", devices, true)).toBe("headset");
+    expect(resolveTrayMicrophoneSelection("default", devices, true)).toBe("default");
+    expect(resolveTrayMicrophoneSelection("headset", devices, false)).toBeNull();
+    expect(resolveTrayMicrophoneSelection("default", devices, false)).toBeNull();
+    expect(resolveTrayMicrophoneSelection("unknown", devices, true)).toBeNull();
+    expect(resolveTrayMicrophoneSelection(undefined, devices, true)).toBeNull();
   });
 });
