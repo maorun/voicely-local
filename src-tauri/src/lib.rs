@@ -33,9 +33,59 @@ struct TranscriptionRequest { wav_base64: String, language: Option<String>, requ
 
 /// One running Whisper worker. `cancelled` tells the waiting thread that the exit came from a user cancel.
 struct RunningTranscription { child: Mutex<std::process::Child>, cancelled: std::sync::atomic::AtomicBool }
-/// Registry of running Whisper workers by request ID, so a cancel reaches only its own request.
-#[derive(Clone, Default)]
-struct TranscriptionState { running: Arc<Mutex<HashMap<String, Arc<RunningTranscription>>>>, cancelled_early: Arc<Mutex<std::collections::VecDeque<String>>> }
+
+const WHISPER_IDLE_TIMEOUT_SECS: u64 = 5 * 60;
+static NEXT_WHISPER_REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+enum WhisperWorkerEvent {
+    Result(TranscriptionResult),
+    Error(String),
+}
+
+struct WhisperWorkerHandle {
+    child: Mutex<std::process::Child>,
+    stdin: Mutex<std::process::ChildStdin>,
+    model_path: PathBuf,
+    worker_path: PathBuf,
+    last_used: Mutex<Instant>,
+}
+
+struct ActiveWhisperRequest {
+    request_id: String,
+    handle: Arc<WhisperWorkerHandle>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    sender: Sender<WhisperWorkerEvent>,
+}
+
+/// Registry of running Whisper workers and the persistent Whisper worker session.
+#[derive(Clone)]
+struct TranscriptionState {
+    running: Arc<Mutex<HashMap<String, Arc<RunningTranscription>>>>,
+    cancelled_early: Arc<Mutex<std::collections::VecDeque<String>>>,
+    worker: Arc<Mutex<Option<Arc<WhisperWorkerHandle>>>>,
+    request_lock: Arc<Mutex<()>>,
+    active_request: Arc<Mutex<Option<ActiveWhisperRequest>>>,
+    idle_secs: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Default for TranscriptionState {
+    fn default() -> Self {
+        Self {
+            running: Default::default(),
+            cancelled_early: Default::default(),
+            worker: Default::default(),
+            request_lock: Default::default(),
+            active_request: Default::default(),
+            idle_secs: Arc::new(std::sync::atomic::AtomicU64::new(WHISPER_IDLE_TIMEOUT_SECS)),
+        }
+    }
+}
+
+impl TranscriptionState {
+    fn idle_timeout(&self) -> Duration {
+        Duration::from_secs(self.idle_secs.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
 
 /// A cancel can arrive while the request is still in flight to the worker start. Keep only a few such IDs; the oldest ID leaves first.
 const MAX_EARLY_CANCELS: usize = 16;
@@ -57,25 +107,406 @@ fn transcription_deadline(wav: &[u8]) -> Duration {
     Duration::from_secs(TRANSCRIPTION_BASE_SECS.saturating_add(audio_secs.saturating_mul(3)))
 }
 
+fn terminate_whisper_handle(handle: &Arc<WhisperWorkerHandle>) {
+    let mut child = handle.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn clear_and_terminate_whisper_worker(state: &TranscriptionState, handle: &Arc<WhisperWorkerHandle>) {
+    if let Ok(mut worker) = state.worker.lock() {
+        if worker.as_ref().map(|current| Arc::ptr_eq(current, handle)).unwrap_or(false) {
+            *worker = None;
+        }
+    }
+    terminate_whisper_handle(handle);
+}
+
+/// Kills and reaps any active persistent Whisper worker so the next dictation spawns a fresh one.
+fn stop_whisper_worker(state: &TranscriptionState) {
+    let old = state.worker.lock().ok().and_then(|mut worker| worker.take());
+    if let Some(handle) = old {
+        terminate_whisper_handle(&handle);
+    }
+}
+
+/// Ends the persistent Whisper worker when it stays idle for `timeout` and no request is active.
+fn unload_whisper_if_idle(state: &TranscriptionState, handle: &Arc<WhisperWorkerHandle>, timeout: Duration) -> bool {
+    let Ok(mut worker) = state.worker.lock() else { return false };
+    if !worker.as_ref().map(|current| Arc::ptr_eq(current, handle)).unwrap_or(false) { return false; }
+    let Ok(active_request) = state.active_request.lock() else { return false };
+    if active_request.is_some() { return false; }
+    let idle = handle.last_used.lock().map(|instant| instant.elapsed()).unwrap_or_default();
+    if idle < timeout { return false; }
+    *worker = None;
+    drop(active_request);
+    drop(worker);
+    terminate_whisper_handle(handle);
+    true
+}
+
+fn dispatch_whisper_line(active_request: &Mutex<Option<ActiveWhisperRequest>>, line: &str) {
+    let value: serde_json::Value = match serde_json::from_str(line) { Ok(value) => value, Err(_) => return };
+    let kind = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "ready" { return; }
+    let id = value.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    let event = match kind {
+        "result" => {
+            let text = value.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let language = value.get("language").and_then(|v| v.as_str()).unwrap_or("de").to_string();
+            WhisperWorkerEvent::Result(TranscriptionResult { text, language })
+        }
+        "error" => {
+            let message = value.get("message").and_then(|v| v.as_str()).unwrap_or("Lokale Transkription fehlgeschlagen.").to_string();
+            WhisperWorkerEvent::Error(message)
+        }
+        _ => return,
+    };
+    if let Ok(guard) = active_request.lock() {
+        if let Some(active) = guard.as_ref() {
+            if id.is_empty() || active.request_id == id {
+                let _ = active.sender.send(event);
+            }
+        }
+    }
+}
+
+struct ActiveWhisperRequestGuard<'a> {
+    state: &'a TranscriptionState,
+    request_id: String,
+}
+
+impl Drop for ActiveWhisperRequestGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.state.active_request.lock() {
+            if active.as_ref().map(|entry| entry.request_id == self.request_id).unwrap_or(false) {
+                *active = None;
+            }
+        }
+    }
+}
+
+/// Runs a transcription against the persistent Whisper worker, spawning it on demand and reusing it across dictations.
+/// Serializes requests one at a time, drains stderr concurrently from process start, and kills/reaps the worker on
+/// cancel, timeout, or unexpected exit.
+#[allow(clippy::too_many_arguments)]
+fn transcribe_with_persistent_worker(
+    state: &TranscriptionState,
+    worker_path: &std::path::Path,
+    model_path: &std::path::Path,
+    audio_path: &std::path::Path,
+    language: &str,
+    prompt: Option<&str>,
+    request_id: Option<&str>,
+    deadline: Duration,
+    on_stderr: impl Fn(&str) + Send + 'static,
+) -> Result<TranscriptionResult, String> {
+    let _request_guard = state.request_lock.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+    let started = Instant::now();
+    let req_id = request_id
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("whisper-req-{}", NEXT_WHISPER_REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let (resp_tx, resp_rx) = std::sync::mpsc::channel();
+    let mut resp_tx = Some(resp_tx);
+    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    // Lock order: `cancelled_early` -> `worker` -> `active_request`.
+    let (reused_handle, stale_worker) = {
+        let mut early = state.cancelled_early.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+        if request_id.is_some() {
+            let before = early.len();
+            early.retain(|id| id != &req_id);
+            if early.len() != before { return Err(TRANSCRIPTION_CANCELLED.into()); }
+        }
+        let mut worker_guard = state.worker.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+        let reused = if let Some(existing) = worker_guard.as_ref() {
+            if existing.model_path == model_path && existing.worker_path == worker_path {
+                let alive = existing.child.lock().map(|mut child| matches!(child.try_wait(), Ok(None))).unwrap_or(false);
+                if alive { Some(existing.clone()) } else { None }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let stale = if reused.is_none() { worker_guard.take() } else { None };
+        if let Some(handle) = &reused {
+            let mut active_guard = state.active_request.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+            *active_guard = Some(ActiveWhisperRequest {
+                request_id: req_id.clone(),
+                handle: handle.clone(),
+                cancelled: cancelled.clone(),
+                sender: resp_tx.take().expect("whisper response sender"),
+            });
+            if let Ok(mut last_used) = handle.last_used.lock() { *last_used = Instant::now(); }
+        }
+        (reused, stale)
+    };
+
+    if let Some(old) = stale_worker {
+        terminate_whisper_handle(&old);
+    }
+
+    let _active_guard = ActiveWhisperRequestGuard { state, request_id: req_id.clone() };
+
+    let handle = if let Some(existing) = reused_handle {
+        existing
+    } else {
+        let model_str = model_path.to_str().ok_or("Ungültiger Modellpfad")?;
+        let mut child = Command::new(worker_path)
+            .args([model_str, "--serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Integrierter Whisper-Worker konnte nicht gestartet werden: {e}"))?;
+        let stdin = child.stdin.take().ok_or("Whisper-Worker-Eingabe konnte nicht geöffnet werden.")?;
+        let stdout = child.stdout.take().ok_or("Whisper-Worker-Ausgabe konnte nicht geöffnet werden.")?;
+        let stderr = child.stderr.take().ok_or("Whisper-Worker-Fehlerausgabe konnte nicht geöffnet werden.")?;
+
+        // Drain stderr concurrently from process start so native diagnostics never deadlock the pipe.
+        let stderr_buffer = Arc::new(Mutex::new(String::new()));
+        let stderr_thread = {
+            let stderr_buffer = stderr_buffer.clone();
+            let mut stderr = stderr;
+            thread::spawn(move || {
+                let mut buffer = String::new();
+                let _ = stderr.read_to_string(&mut buffer);
+                if let Ok(mut shared) = stderr_buffer.lock() { *shared = buffer.clone(); }
+                if !buffer.trim().is_empty() { on_stderr(&buffer); }
+            })
+        };
+
+        let handle = Arc::new(WhisperWorkerHandle {
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            model_path: model_path.to_path_buf(),
+            worker_path: worker_path.to_path_buf(),
+            last_used: Mutex::new(Instant::now()),
+        });
+
+        // Register `active_request` under `cancelled_early` -> `active_request` so a cancel during model load kills immediately.
+        {
+            let mut early = state.cancelled_early.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+            if request_id.is_some() {
+                let before = early.len();
+                early.retain(|id| id != &req_id);
+                if early.len() != before {
+                    drop(early);
+                    terminate_whisper_handle(&handle);
+                    return Err(TRANSCRIPTION_CANCELLED.into());
+                }
+            }
+            let mut active_guard = state.active_request.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
+            *active_guard = Some(ActiveWhisperRequest {
+                request_id: req_id.clone(),
+                handle: handle.clone(),
+                cancelled: cancelled.clone(),
+                sender: resp_tx.take().expect("whisper response sender"),
+            });
+        }
+
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        {
+            let active_request = state.active_request.clone();
+            let worker = state.worker.clone();
+            let handle = handle.clone();
+            thread::spawn(move || {
+                let mut reader = BufReader::new(stdout);
+                let mut line = String::new();
+                let mut ready_tx = Some(ready_tx);
+                loop {
+                    line.clear();
+                    let read = match reader.read_line(&mut line) { Ok(read) => read, Err(_) => break };
+                    if read == 0 { break; }
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() { continue; }
+                    if let Some(tx) = ready_tx.take() {
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                            match value.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+                                "ready" => { let _ = tx.send(Ok(())); continue; }
+                                "error" => {
+                                    let message = value.get("message").and_then(|v| v.as_str()).unwrap_or("Der lokale Whisper-Worker konnte nicht initialisiert werden.").to_string();
+                                    let _ = tx.send(Err(message));
+                                    break;
+                                }
+                                _ => {
+                                    // Put tx back if a non-protocol line appeared before ready.
+                                    ready_tx = Some(tx);
+                                    continue;
+                                }
+                            }
+                        } else {
+                            ready_tx = Some(tx);
+                            continue;
+                        }
+                    }
+                    dispatch_whisper_line(&active_request, trimmed);
+                }
+                if let Ok(guard) = active_request.lock() {
+                    if let Some(active) = guard.as_ref() {
+                        if Arc::ptr_eq(&active.handle, &handle) {
+                            let _ = active.sender.send(WhisperWorkerEvent::Error("Der lokale Whisper-Worker wurde unerwartet beendet.".into()));
+                        }
+                    }
+                }
+                if let Ok(mut guard) = worker.lock() {
+                    if guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false) {
+                        *guard = None;
+                    }
+                }
+            });
+        }
+
+        let ready_wait = deadline.saturating_sub(started.elapsed());
+        match ready_rx.recv_timeout(ready_wait) {
+            Ok(Ok(())) => {}
+            Ok(Err(message)) => {
+                terminate_whisper_handle(&handle);
+                if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+                return Err(message);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                terminate_whisper_handle(&handle);
+                if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+                return Err(TRANSCRIPTION_TIMEOUT.into());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                terminate_whisper_handle(&handle);
+                let _ = stderr_thread.join();
+                if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+                let error = stderr_buffer.lock().map(|value| value.clone()).unwrap_or_default();
+                return Err(if error.trim().is_empty() {
+                    "Der lokale Whisper-Worker konnte nicht initialisiert werden.".into()
+                } else {
+                    error.trim().into()
+                });
+            }
+        }
+
+        if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+            terminate_whisper_handle(&handle);
+            return Err(TRANSCRIPTION_CANCELLED.into());
+        }
+
+        if let Ok(mut worker_guard) = state.worker.lock() {
+            *worker_guard = Some(handle.clone());
+        }
+        {
+            let state = state.clone();
+            let handle = handle.clone();
+            thread::spawn(move || loop {
+                let timeout = state.idle_timeout();
+                let sleep_for = timeout.min(Duration::from_secs(30)).max(Duration::from_millis(25));
+                thread::sleep(sleep_for);
+                let still_active = state.worker.lock()
+                    .map(|guard| guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false))
+                    .unwrap_or(false);
+                if !still_active { break; }
+                if unload_whisper_if_idle(&state, &handle, state.idle_timeout()) { break; }
+            });
+        }
+        handle
+    };
+
+    if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+        clear_and_terminate_whisper_worker(state, &handle);
+        return Err(TRANSCRIPTION_CANCELLED.into());
+    }
+
+    let audio_str = audio_path.to_str().ok_or("Ungültiger Audiopfad")?;
+    let cleaned_prompt = whisper_prompt::sanitize(prompt);
+    let payload = serde_json::json!({
+        "type": "transcribe",
+        "id": req_id,
+        "audio_path": audio_str,
+        "language": language,
+        "prompt": cleaned_prompt,
+    });
+    let sent = handle.stdin.lock()
+        .map_err(|_| "Whisper-Worker-Eingabe konnte nicht gesperrt werden.".to_string())
+        .and_then(|mut stdin| {
+            writeln!(stdin, "{payload}")
+                .and_then(|_| stdin.flush())
+                .map_err(|e| format!("Anfrage an den lokalen Whisper-Worker fehlgeschlagen: {e}"))
+        });
+    if let Err(error) = sent {
+        clear_and_terminate_whisper_worker(state, &handle);
+        if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+        return Err(error);
+    }
+
+    let remaining = deadline.saturating_sub(started.elapsed());
+    match resp_rx.recv_timeout(remaining) {
+        Ok(WhisperWorkerEvent::Result(result)) => {
+            if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+                clear_and_terminate_whisper_worker(state, &handle);
+                return Err(TRANSCRIPTION_CANCELLED.into());
+            }
+            if let Ok(mut last_used) = handle.last_used.lock() { *last_used = Instant::now(); }
+            if result.text.trim().is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); }
+            Ok(result)
+        }
+        Ok(WhisperWorkerEvent::Error(message)) => {
+            if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+                clear_and_terminate_whisper_worker(state, &handle);
+                return Err(TRANSCRIPTION_CANCELLED.into());
+            }
+            let exited = handle.child.lock().map(|mut child| !matches!(child.try_wait(), Ok(None))).unwrap_or(true);
+            if exited {
+                clear_and_terminate_whisper_worker(state, &handle);
+            } else if let Ok(mut last_used) = handle.last_used.lock() {
+                *last_used = Instant::now();
+            }
+            Err(message)
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            clear_and_terminate_whisper_worker(state, &handle);
+            if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+            Err(TRANSCRIPTION_TIMEOUT.into())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            clear_and_terminate_whisper_worker(state, &handle);
+            if cancelled.load(std::sync::atomic::Ordering::SeqCst) { return Err(TRANSCRIPTION_CANCELLED.into()); }
+            Err("Verbindung zum lokalen Whisper-Worker wurde unterbrochen.".into())
+        }
+    }
+}
+
 /// Kills the Whisper worker of one request. Returns false when no such worker runs, for example after it finished.
 fn kill_transcription(state: &TranscriptionState, request_id: &str) -> Result<bool, String> {
-    // Lock order: `cancelled_early` first, then `running`. `run_cancellable` registers first and checks the early set second,
-    // so a cancel is either found in the registry here or found in the early set there.
+    // Lock order: `cancelled_early` first, then `running`, then `active_request`.
     let mut early = state.cancelled_early.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
     let entry = state.running.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?.get(request_id).cloned();
-    let Some(entry) = entry else {
-        // Remember the cancel, so `run_cancellable` stops the worker of this request as soon as it exists.
-        if early.len() >= MAX_EARLY_CANCELS { early.pop_front(); }
-        early.push_back(request_id.to_string());
-        return Ok(false);
-    };
-    drop(early);
-    entry.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
-    let _ = entry.child.lock().map_err(|_| "Whisper-Worker konnte nicht gesperrt werden.")?.kill();
-    Ok(true)
+    if let Some(entry) = entry {
+        drop(early);
+        entry.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = entry.child.lock().map_err(|_| "Whisper-Worker konnte nicht gesperrt werden.")?.kill();
+        return Ok(true);
+    }
+    let persistent = state.active_request.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?
+        .as_ref()
+        .filter(|active| active.request_id == request_id)
+        .map(|active| (active.handle.clone(), active.cancelled.clone()));
+    if let Some((handle, cancelled)) = persistent {
+        drop(early);
+        cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut worker) = state.worker.lock() {
+            if worker.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false) {
+                *worker = None;
+            }
+        }
+        let _ = handle.child.lock().map_err(|_| "Whisper-Worker konnte nicht gesperrt werden.")?.kill();
+        return Ok(true);
+    }
+    // Remember the cancel, so `run_cancellable` or persistent worker start stops the worker of this request as soon as it exists.
+    if early.len() >= MAX_EARLY_CANCELS { early.pop_front(); }
+    early.push_back(request_id.to_string());
+    Ok(false)
 }
 
 /// Registers a started worker. A cancel that arrived between the worker start and this registration kills the worker now.
+#[cfg(test)]
 fn register_running(state: &TranscriptionState, request_id: &str, entry: &Arc<RunningTranscription>) -> Result<(), String> {
     match state.running.lock() {
         Ok(mut running) => { running.insert(request_id.to_string(), entry.clone()); }
@@ -89,6 +520,7 @@ fn register_running(state: &TranscriptionState, request_id: &str, entry: &Arc<Ru
 }
 
 /// Removes and reports a cancel that arrived before the request had a running worker.
+#[cfg(test)]
 fn take_early_cancel(state: &TranscriptionState, request_id: &str) -> Result<bool, String> {
     let mut early = state.cancelled_early.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
     let before = early.len();
@@ -100,6 +532,7 @@ fn take_early_cancel(state: &TranscriptionState, request_id: &str) -> Result<boo
 /// worker cannot block on a full pipe. A request ID makes the run cancellable through `kill_transcription`.
 /// The worker is killed and reaped when `deadline` passes, so a hung worker cannot keep the dictation in processing state.
 /// The optional vocabulary prompt comes from private data, so it goes through the worker's stdin and never through its arguments.
+#[cfg(test)]
 fn run_cancellable(state: &TranscriptionState, request_id: Option<&str>, prompt: Option<&str>, deadline: Duration, mut command: Command) -> Result<std::process::Output, String> {
     // A cancel that arrived before the worker started prevents the start.
     if let Some(id) = request_id { if take_early_cancel(state, id)? { return Err(TRANSCRIPTION_CANCELLED.into()); } }
@@ -835,11 +1268,15 @@ fn delete_all_data_now(running: &Mutex<HashSet<String>>, workers: &LlmWorkerStat
     // A benchmark or a rewrite that prepares its request has no worker yet. `unload_now` reports "none" for it, so check the busy state again.
     if active.is_some() || workers.is_busy() { return Err("Das Schreibmodell arbeitet noch. Warte auf das Ende oder brich es ab.".into()); }
     // A running transcription reads a `dictation-*.wav` file of the cache.
-    // Hold this lock during the wipe too, so no transcription registers itself in between.
+    // Hold these locks during the wipe too, so no transcription registers itself in between.
     let transcribing = transcriptions.running.lock().map_err(|_| "Transkriptionsstatus konnte nicht gesperrt werden.".to_string())?;
     if !transcribing.is_empty() { return Err("Eine Transkription läuft noch. Warte auf das Ende oder brich sie ab.".into()); }
+    let mut whisper_worker = transcriptions.worker.lock().map_err(|_| "Transkriptionsstatus konnte nicht gesperrt werden.".to_string())?;
+    let whisper_active = transcriptions.active_request.lock().map_err(|_| "Transkriptionsstatus konnte nicht gesperrt werden.".to_string())?;
+    if whisper_active.is_some() { return Err("Eine Transkription läuft noch. Warte auf das Ende oder brich sie ab.".into()); }
+    if let Some(old) = whisper_worker.take() { terminate_whisper_handle(&old); }
     let result = wipe_local_data(data_dir, cache_dir, legacy_root);
-    drop(transcribing); drop(active); drop(guard); result
+    drop(whisper_active); drop(whisper_worker); drop(transcribing); drop(active); drop(guard); result
 }
 /// Deletes the local model files, the diagnostics log and leftover audio files. The frontend clears the history and the settings afterwards.
 #[tauri::command]
@@ -1194,9 +1631,10 @@ async fn download_text_model(app: AppHandle, downloads: State<'_, DownloadState>
 }
 #[tauri::command] fn list_whisper_models(app: AppHandle) -> Result<Vec<TextModel>, String> { whisper_model_list(&app) }
 #[tauri::command]
-async fn download_whisper_model(app: AppHandle, downloads: State<'_, DownloadState>, model_id: String, wifi_only: Option<bool>) -> Result<Vec<TextModel>, String> {
+async fn download_whisper_model(app: AppHandle, downloads: State<'_, DownloadState>, transcriptions: State<'_, TranscriptionState>, model_id: String, wifi_only: Option<bool>) -> Result<Vec<TextModel>, String> {
     let state = downloads.0.clone();
-    tauri::async_runtime::spawn_blocking(move || { let downloads = DownloadState(state); let model = whisper_spec(&model_id)?; let directory = whisper_models_dir(&app)?; download_model_file(&app, &downloads, model, &directory, wifi_only.unwrap_or(true))?; fs::write(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(ACTIVE_WHISPER_FILE), model.id).map_err(|e| format!("Transkriptionsauswahl konnte nicht gespeichert werden: {e}"))?; whisper_model_list(&app) }).await.map_err(|e| format!("Transkriptionsmodell-Download-Task fehlgeschlagen: {e}"))?
+    let transcriptions = transcriptions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || { let downloads = DownloadState(state); let model = whisper_spec(&model_id)?; let directory = whisper_models_dir(&app)?; download_model_file(&app, &downloads, model, &directory, wifi_only.unwrap_or(true))?; fs::write(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(ACTIVE_WHISPER_FILE), model.id).map_err(|e| format!("Transkriptionsauswahl konnte nicht gespeichert werden: {e}"))?; stop_whisper_worker(&transcriptions); whisper_model_list(&app) }).await.map_err(|e| format!("Transkriptionsmodell-Download-Task fehlgeschlagen: {e}"))?
 }
 fn select_whisper_model_internal(app: AppHandle, model_id: String) -> Result<Vec<TextModel>, String> {
     let model = whisper_spec(&model_id)?;
@@ -1210,17 +1648,23 @@ fn select_whisper_model_internal(app: AppHandle, model_id: String) -> Result<Vec
     whisper_model_list(&app)
 }
 #[tauri::command]
-async fn select_whisper_model(app: AppHandle, model_id: String) -> Result<Vec<TextModel>, String> {
-    tauri::async_runtime::spawn_blocking(move || select_whisper_model_internal(app, model_id)).await.map_err(|e| format!("Transkriptionsmodell-Aktivierung fehlgeschlagen: {e}"))?
+async fn select_whisper_model(app: AppHandle, transcriptions: State<'_, TranscriptionState>, model_id: String) -> Result<Vec<TextModel>, String> {
+    let transcriptions = transcriptions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let list = select_whisper_model_internal(app, model_id)?;
+        stop_whisper_worker(&transcriptions);
+        Ok(list)
+    }).await.map_err(|e| format!("Transkriptionsmodell-Aktivierung fehlgeschlagen: {e}"))?
 }
 
 #[tauri::command]
-fn delete_whisper_model(app: AppHandle, downloads: State<DownloadState>, model_id: String) -> Result<Vec<TextModel>, String> {
+fn delete_whisper_model(app: AppHandle, downloads: State<DownloadState>, transcriptions: State<TranscriptionState>, model_id: String) -> Result<Vec<TextModel>, String> {
     let model = whisper_spec(&model_id)?;
     if is_bundled(model) { return Err("Das mitgelieferte Transkriptionsmodell kann nicht gelöscht werden.".into()); }
     if active_whisper_id(&app) == model.id { return Err("Das aktive Transkriptionsmodell kann nicht gelöscht werden. Wähle zuerst ein anderes Profil.".into()); }
     if downloads.0.lock().map_err(|_| "Downloadstatus konnte nicht gesperrt werden.")?.contains(model.id) { return Err("Ein laufender Download kann nicht gelöscht werden. Brich ihn zuerst ab.".into()); }
     let directory = whisper_models_dir(&app)?; let target = directory.join(model.file);
+    stop_whisper_worker(transcriptions.inner());
     unless_download_running(&RUNNING_DOWNLOADS, model.id, || { let _ = fs::remove_file(&target); let _ = fs::remove_file(part_path(&target)); let _ = fs::remove_file(verification_marker_path(&target)); Ok(()) })?; whisper_model_list(&app)
 }
 #[tauri::command]
@@ -1568,25 +2012,23 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
     if let Err(error) = file.write_all(&audio) { let _ = fs::remove_file(&input); return Err(format!("Audio konnte nicht an Whisper übergeben werden: {error}")); }
     drop(file);
     let transcription = (|| {
-        let mut command = std::process::Command::new(whisper_worker_path(&app)?);
-        command.args([active_whisper_model_path(&app)?.to_str().ok_or("Ungültiger Modellpfad")?, input.to_str().ok_or("Ungültiger Audiopfad")?, request.language.as_deref().unwrap_or("auto")]);
-        run_cancellable(state.inner(), request.request_id.as_deref(), request.prompt.as_deref(), deadline, command)
+        let worker_path = whisper_worker_path(&app)?;
+        let model_path = active_whisper_model_path(&app)?;
+        let app_for_log = app.clone();
+        transcribe_with_persistent_worker(
+            state.inner(),
+            &worker_path,
+            &model_path,
+            &input,
+            request.language.as_deref().unwrap_or("auto"),
+            request.prompt.as_deref(),
+            request.request_id.as_deref(),
+            deadline,
+            move |stderr| append_diagnostic_log(&app_for_log, stderr),
+        )
     })();
     let _ = fs::remove_file(&input);
-    let result = transcription?;
-    if !result.status.success() { return Err(String::from_utf8_lossy(&result.stderr).trim().to_string()); }
-    let raw = String::from_utf8(result.stdout).map_err(|_| "Whisper lieferte ungültigen Text.")?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); }
-    if let Ok(parsed) = serde_json::from_str::<TranscriptionResult>(trimmed) {
-        if parsed.text.trim().is_empty() { return Err("Whisper hat keinen Text erkannt.".into()); }
-        return Ok(parsed);
-    }
-    // Backward compatibility if raw string is returned
-    Ok(TranscriptionResult {
-        text: trimmed.to_string(),
-        language: request.language.unwrap_or_else(|| "de".to_string()),
-    })
+    transcription
 }
 
 /// Stops the Whisper worker of a running transcription. A finished or unknown request is ignored.
@@ -1844,6 +2286,127 @@ mod tests {
         let output = run_cancellable(&state, Some("t2"), None, Duration::from_secs(30), command).expect("output");
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hallo");
         assert!(state.running.lock().expect("lock").is_empty());
+    }
+
+    #[cfg(unix)]
+    fn write_mock_whisper_worker(name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
+        let dir = std::env::temp_dir().join(format!("voicely-whisper-mock-{name}-{}-{unique}", std::process::id()));
+        fs::create_dir_all(&dir).expect("create mock dir");
+        let path = dir.join("mock-whisper-worker.sh");
+        fs::write(&path, body).expect("write mock worker");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod mock worker");
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_whisper_worker_serves_two_requests_without_reloading_model() {
+        let count_file = std::env::temp_dir().join(format!(
+            "voicely-whisper-starts-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos()
+        ));
+        let script = format!(
+            "#!/bin/sh\necho start >> \"{}\"\necho '{{\"type\":\"ready\"}}'\nwhile IFS= read -r line; do\n  id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\"\\([^\"]*\\)\".*/\\1/p')\n  lang=$(printf '%s' \"$line\" | sed -n 's/.*\"language\":\"\\([^\"]*\\)\".*/\\1/p')\n  printf '{{\"type\":\"result\",\"id\":\"%s\",\"text\":\"ok-%s\",\"language\":\"%s\"}}\\n' \"$id\" \"$id\" \"$lang\"\ndone\n",
+            count_file.display()
+        );
+        let worker = write_mock_whisper_worker("reuse", &script);
+        let state = TranscriptionState::default();
+        let model = PathBuf::from("/tmp/mock-whisper-small.bin");
+        let audio = PathBuf::from("/tmp/mock-audio.wav");
+
+        let first = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", Some("Voicely"), Some("p1"), Duration::from_secs(10), |_| {}).expect("first");
+        let second = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "en", None, Some("p2"), Duration::from_secs(10), |_| {}).expect("second");
+
+        assert_eq!(first, TranscriptionResult { text: "ok-p1".into(), language: "de".into() });
+        assert_eq!(second, TranscriptionResult { text: "ok-p2".into(), language: "en".into() });
+        let starts = fs::read_to_string(&count_file).expect("count file");
+        assert_eq!(starts.lines().count(), 1, "worker should load model only once across two requests");
+        assert!(state.worker.lock().expect("lock").is_some());
+
+        stop_whisper_worker(&state);
+        assert!(state.worker.lock().expect("lock").is_none());
+        let _ = fs::remove_file(&count_file);
+        let _ = fs::remove_dir_all(worker.parent().expect("parent"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_whisper_worker_cancel_terminates_and_cleans_up() {
+        let pid_file = std::env::temp_dir().join(format!(
+            "voicely-whisper-cancel-{}-{}.pid",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos()
+        ));
+        let script = format!(
+            "#!/bin/sh\necho $$ > \"{}\"\necho '{{\"type\":\"ready\"}}'\nIFS= read -r _line\nexec sleep 30\n",
+            pid_file.display()
+        );
+        let worker = write_mock_whisper_worker("cancel", &script);
+        let state = TranscriptionState::default();
+        let model = PathBuf::from("/tmp/mock-whisper-cancel.bin");
+        let audio = PathBuf::from("/tmp/mock-audio.wav");
+
+        let runner = {
+            let state = state.clone();
+            let worker = worker.clone();
+            thread::spawn(move || {
+                transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", None, Some("pc1"), Duration::from_secs(30), |_| {})
+            })
+        };
+
+        let started = Instant::now();
+        while state.active_request.lock().expect("lock").is_none()
+            || !fs::read_to_string(&pid_file).map(|text| !text.trim().is_empty()).unwrap_or(false)
+        {
+            assert!(started.elapsed() < Duration::from_secs(5), "persistent worker did not start");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(kill_transcription(&state, "pc1").expect("cancel"));
+        assert_eq!(runner.join().expect("join").expect_err("cancelled"), TRANSCRIPTION_CANCELLED);
+        assert!(state.active_request.lock().expect("lock").is_none());
+        assert!(state.worker.lock().expect("lock").is_none());
+
+        let pid = fs::read_to_string(&pid_file).expect("pid file").trim().to_string();
+        let listing = Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().expect("ps");
+        assert!(String::from_utf8_lossy(&listing.stdout).trim().is_empty(), "cancelled persistent worker was not reaped");
+
+        let _ = fs::remove_file(&pid_file);
+        let _ = fs::remove_dir_all(worker.parent().expect("parent"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_whisper_worker_deadline_timeout_terminates_and_reaps() {
+        let pid_file = std::env::temp_dir().join(format!(
+            "voicely-whisper-timeout-{}-{}.pid",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos()
+        ));
+        let script = format!(
+            "#!/bin/sh\necho $$ > \"{}\"\necho '{{\"type\":\"ready\"}}'\nIFS= read -r _line\nexec sleep 30\n",
+            pid_file.display()
+        );
+        let worker = write_mock_whisper_worker("timeout", &script);
+        let state = TranscriptionState::default();
+        let model = PathBuf::from("/tmp/mock-whisper-timeout.bin");
+        let audio = PathBuf::from("/tmp/mock-audio.wav");
+
+        let started = Instant::now();
+        let error = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", None, Some("pt1"), Duration::from_secs(2), |_| {}).expect_err("timeout");
+        assert_eq!(error, TRANSCRIPTION_TIMEOUT);
+        assert!(started.elapsed() < Duration::from_secs(10), "deadline did not stop persistent worker");
+        assert!(state.active_request.lock().expect("lock").is_none());
+        assert!(state.worker.lock().expect("lock").is_none());
+
+        let pid = fs::read_to_string(&pid_file).expect("pid file").trim().to_string();
+        let listing = Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().expect("ps");
+        assert!(String::from_utf8_lossy(&listing.stdout).trim().is_empty(), "timed-out persistent worker was not reaped");
+
+        let _ = fs::remove_file(&pid_file);
+        let _ = fs::remove_dir_all(worker.parent().expect("parent"));
     }
 
     #[test]

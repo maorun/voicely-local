@@ -27,14 +27,7 @@ No open entry.
 
 ## Priority 2
 
-### Keep a persistent Whisper worker during active sessions
-
-- **Rank:** Feature model. Total 28/40 (dictation 10, privacy 9, harmony 6, safety 3). Effort L. Estimate.
-- **Area:** feature, whisper, worker.
-- **Location:** `src-tauri/src/bin/whisper-worker.rs`, `src-tauri/src/lib.rs` (`transcribe_local`, `TranscriptionState`).
-- **Problem:** Each dictation spawns a new `whisper-worker` process and reloads the Whisper model from disk (466 MB for Small, 1.5 GB for Medium). That adds startup latency to every short dictation.
-- **Goal:** Add a persistent stdin/stdout JSON-line worker mode to `whisper-worker` with a bounded idle timeout, and terminate it immediately on model switch, cancel or deadline timeout.
-- **Acceptance test:** A Rust unit test sends two transcription requests to one worker session without reloading the model, and verifies that a cancel or timeout terminates and cleans up the worker.
+No open entry.
 
 ## Priority 3
 
