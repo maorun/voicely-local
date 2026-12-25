@@ -38,15 +38,6 @@ No open entry.
 
 ## Priority 3
 
-### Filter the history by language and pinned state
-
-- **Rank:** Feature model. Total 25/40 (dictation 5, privacy 8, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** feature, history, ui.
-- **Location:** `src/views/HistoryView.tsx`, `src/history.ts`, `src/history.test.ts`.
-- **Problem:** `HistoryView` filters only by text search. A user with many dictations cannot show only pinned entries or only entries of one language before opening or exporting them.
-- **Goal:** Add a "Nur angeheftete" toggle and a language filter dropdown (from the languages present in the history) to `HistoryView`. Apply both filters to the visible list and to the Markdown and JSON export.
-- **Acceptance test:** Unit tests of the filter helper return only pinned entries when the pinned toggle is on, and only matching language entries when a language is selected.
-
 ### Show the raw transcript below the editor on request
 
 - **Rank:** Feature model. Total 24/40 (dictation 5, privacy 8, harmony 6, safety 5). Effort S. Estimate.
