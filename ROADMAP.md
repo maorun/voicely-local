@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Run local self-correction for English
-
-- **Rank:** Feature model. Total 30/40 (dictation 8, privacy 9, harmony 8, safety 5). Effort S. Estimate.
-- **Area:** feature, text-cleanup, llm.
-- **Location:** `src/hooks/useDictation.ts` (`stop`), `src/text.ts`, `src/text.test.ts`, `src-tauri/src/lib.rs` (`rewrite_instruction`).
-- **Problem:** `rewrite_instruction` supports the `correct` action for German and English, but `useDictation.ts` checks only the German words "nein", "ich meine" and "korrektur". Spoken self-corrections in English never trigger the local correction pass.
-- **Goal:** Add a pure helper `containsSelfCorrection(text, language)` in `src/text.ts` that matches the spoken self-correction markers of `de` and `en`, and call it from `useDictation.ts`.
-- **Acceptance test:** Unit tests in `src/text.test.ts` return `true` for English "I mean Tuesday" and German "ich meine Dienstag", and `false` for normal sentences without a marker.
-
 ### Show the active app profile in the dictation overlay
 
 - **Rank:** Feature model. Total 29/40 (dictation 7, privacy 8, harmony 7, safety 7). Effort S. Estimate.

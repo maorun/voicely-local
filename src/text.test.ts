@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  containsSelfCorrection,
   dictionaryRulesFromText,
   dictionaryTextFromRules,
   parseDictionary,
@@ -560,5 +561,30 @@ describe("dictionary rule editor helpers", () => {
         "",
       ),
     ).toBe("Vielen Dank fürs Zuschauen.\nDas Treffen ist morgen.");
+  });
+});
+
+describe("containsSelfCorrection", () => {
+  it("detects English self-correction markers", () => {
+    expect(containsSelfCorrection("I mean Tuesday", "en")).toBe(true);
+    expect(containsSelfCorrection("My name is Marco, no Daniel", "en")).toBe(true);
+    expect(containsSelfCorrection("no, we should start now", "en-US")).toBe(true);
+    expect(containsSelfCorrection("Correction: Tuesday", "en")).toBe(true);
+  });
+
+  it("detects German self-correction markers", () => {
+    expect(containsSelfCorrection("ich meine Dienstag", "de")).toBe(true);
+    expect(containsSelfCorrection("Mein Name ist Marco, nein Daniel", "de-DE")).toBe(true);
+    expect(containsSelfCorrection("Korrektur: Dienstag", "auto")).toBe(true);
+  });
+
+  it("returns false for normal sentences without a marker and other languages", () => {
+    expect(containsSelfCorrection("The meeting is on Tuesday.", "en")).toBe(false);
+    expect(containsSelfCorrection("I have no idea.", "en")).toBe(false);
+    expect(containsSelfCorrection("My name is Marco, not Daniel.", "en")).toBe(false);
+    expect(containsSelfCorrection("Das Treffen ist am Dienstag.", "de")).toBe(false);
+    expect(containsSelfCorrection("I mean Tuesday", "fr")).toBe(false);
+    expect(containsSelfCorrection("non, mardi", "fr")).toBe(false);
+    expect(containsSelfCorrection("I mean Tuesday", "constructor")).toBe(false);
   });
 });
