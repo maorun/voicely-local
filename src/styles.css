@@ -338,6 +338,39 @@ button:disabled {
 .editor textarea::placeholder {
   color: var(--subtle);
 }
+.raw-transcript-section {
+  margin: 8px 0 12px;
+}
+.raw-transcript-toggle {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 5px;
+  padding: 5px 9px;
+  font: 500 10px "DM Mono";
+  cursor: pointer;
+}
+.raw-transcript-toggle:hover,
+.raw-transcript-toggle[aria-expanded="true"] {
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+.raw-transcript-panel {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  max-height: 160px;
+  overflow-y: auto;
+}
+.raw-transcript-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
 .rewrite-actions {
   display: flex;
   flex-wrap: wrap;
