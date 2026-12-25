@@ -36,24 +36,71 @@ export function sanitizeUserActions(value: unknown): UserAction[] {
 
 export type UserActionEdit = { actions: UserAction[]; error?: string };
 
+type ValidatedDraft =
+  { ok: true; name: string; instruction: string } | { ok: false; error: string };
+
+function validateUserActionDraft(draft: { name: string; instruction: string }): ValidatedDraft {
+  const name = draft.name.trim();
+  const instruction = draft.instruction.trim();
+  if (!name) return { ok: false, error: "Bitte gib einen Namen an." };
+  if (name.length > MAX_ACTION_NAME)
+    return {
+      ok: false,
+      error: `Der Name darf höchstens ${MAX_ACTION_NAME} Zeichen lang sein.`,
+    };
+  if (!instruction) return { ok: false, error: "Bitte gib eine Anweisung an." };
+  if (instruction.length > MAX_ACTION_INSTRUCTION)
+    return {
+      ok: false,
+      error: `Die Anweisung darf höchstens ${MAX_ACTION_INSTRUCTION} Zeichen lang sein.`,
+    };
+  return { ok: true, name, instruction };
+}
+
 /** Adds an action. An invalid draft returns the list unchanged with a message. */
 export function addUserAction(
   actions: readonly UserAction[],
   draft: { name: string; instruction: string },
   newId: () => string = () => crypto.randomUUID(),
 ): UserActionEdit {
-  const name = draft.name.trim();
-  const instruction = draft.instruction.trim();
   const unchanged = (error: string) => ({ actions: [...actions], error });
-  if (!name) return unchanged("Bitte gib einen Namen an.");
-  if (name.length > MAX_ACTION_NAME)
-    return unchanged(`Der Name darf höchstens ${MAX_ACTION_NAME} Zeichen lang sein.`);
-  if (!instruction) return unchanged("Bitte gib eine Anweisung an.");
-  if (instruction.length > MAX_ACTION_INSTRUCTION)
-    return unchanged(`Die Anweisung darf höchstens ${MAX_ACTION_INSTRUCTION} Zeichen lang sein.`);
+  const validated = validateUserActionDraft(draft);
+  if (!validated.ok) return unchanged(validated.error);
   if (actions.length >= MAX_USER_ACTIONS)
     return unchanged(`Es sind höchstens ${MAX_USER_ACTIONS} eigene Aktionen möglich.`);
-  return { actions: [...actions, { id: newId(), name, instruction }] };
+  return {
+    actions: [
+      ...actions,
+      { id: newId(), name: validated.name, instruction: validated.instruction },
+    ],
+  };
+}
+
+/** Updates an existing action in place, keeping its id and list order unchanged. */
+export function updateUserAction(
+  actions: readonly UserAction[],
+  id: string,
+  draft: { name: string; instruction: string },
+): UserActionEdit {
+  const unchanged = (error: string) => ({ actions: [...actions], error });
+  const validated = validateUserActionDraft(draft);
+  if (!validated.ok) return unchanged(validated.error);
+  const { name, instruction } = validated;
+  if (!actions.some((action) => action.id === id)) {
+    return unchanged("Die Aktion wurde nicht gefunden.");
+  }
+  if (
+    actions.some(
+      (action) => action.id !== id && action.name.trim().toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    return unchanged(`Eine Aktion mit dem Namen „${name}“ existiert bereits.`);
+  }
+  return {
+    actions: actions.map((action) =>
+      action.id === id ? { id: action.id, name, instruction } : action,
+    ),
+  };
 }
 
 export function removeUserAction(actions: readonly UserAction[], id: string): UserAction[] {

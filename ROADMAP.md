@@ -36,15 +36,6 @@ No open entry.
 - **Goal:** Add an overlay placement setting ("Am aktiven Fenster" as default, or "Letzte Position merken"). When "Letzte Position merken" is active, store the dragged logical coordinates locally and restore them when they lie inside a connected monitor; fall back to screen center otherwise.
 - **Acceptance test:** A Rust unit test validates saved coordinates against monitor bounds and falls back to center when a monitor is missing.
 
-### Edit existing custom rewrite actions
-
-- **Rank:** Feature model. Total 28/40 (dictation 6, privacy 9, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** feature, ui, settings.
-- **Location:** `src/userActions.ts`, `src/UserActionsSettings.tsx`, `src/userActions.test.ts`.
-- **Problem:** `UserActionsSettings` lets the user add and delete personal rewrite actions, but not edit an existing action. Fixing one word in a long instruction requires deleting and retyping the action.
-- **Goal:** Add an `updateUserAction` function and a "Bearbeiten" button for each action in `UserActionsSettings`. Keep the action ID and list order unchanged on save, and add an "Abbrechen" button to leave edit mode.
-- **Acceptance test:** Unit tests in `src/userActions.test.ts` update an action name and instruction while keeping its ID and position, and reject empty or duplicate names without changing the list.
-
 ### Write spoken English numbers as digits
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.
