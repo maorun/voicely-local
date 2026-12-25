@@ -321,6 +321,21 @@ export function rulesForLanguage(language: string): LanguageRules {
   return Object.prototype.hasOwnProperty.call(ruleGroups, code) ? ruleGroups[code] : plainRules;
 }
 
+const selfCorrectionPatterns: Record<string, RegExp> = {
+  de: /\b(?:nein|ich\s+meine|korrektur)\b/iu,
+  en: /(?:\bno,|,\s*no\b|\b(?:i\s+mean|correction)\b)/iu,
+};
+
+/** Returns true when `text` contains a spoken self-correction marker for the given language. */
+export function containsSelfCorrection(text: string, language: string): boolean {
+  const code = language.toLowerCase().split(/[-_]/)[0];
+  const resolved = code === "" || code === "auto" ? "de" : code;
+  const pattern = Object.prototype.hasOwnProperty.call(selfCorrectionPatterns, resolved)
+    ? selfCorrectionPatterns[resolved]
+    : undefined;
+  return pattern ? pattern.test(text) : false;
+}
+
 /** Applies only deterministic, on-device transformations; it never calls a model or service. */
 export function polishTranscript(
   input: string,

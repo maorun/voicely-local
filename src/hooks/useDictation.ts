@@ -45,7 +45,7 @@ import {
   type RewriteUndo,
   type RewriteUndoEvent,
 } from "../rewriteUndo";
-import { polishTranscript } from "../text";
+import { containsSelfCorrection, polishTranscript } from "../text";
 import { dictationRequest } from "../vocabulary";
 
 /** Tells the floating overlay whether the app records or processes the recording locally. */
@@ -255,7 +255,7 @@ export function useDictation({
         settings.dictionary,
         detectedLanguage,
       );
-      if (/\b(?:nein|ich meine|korrektur)\b/iu.test(output)) {
+      if (containsSelfCorrection(output, detectedLanguage)) {
         const correctionId = run.begin("cancel_local_rewrite");
         try {
           const corrected = await invoke<string>("rewrite_local", {
