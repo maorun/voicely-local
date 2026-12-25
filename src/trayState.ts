@@ -5,6 +5,14 @@
 export type TrayState = "idle" | "recording" | "rewriting";
 export type TrayAction = "start" | "stop" | "paste-last";
 export const TRAY_ACTION_EVENT = "tray-action";
+export const TRAY_SELECT_MICROPHONE_EVENT = "tray-select-microphone";
+
+export type TrayMicrophoneOption = { id: string; label: string };
+export type TrayMicrophonePayload = {
+  devices: TrayMicrophoneOption[];
+  selectedId: string;
+  enabled: boolean;
+};
 
 /** `commandBusy` is true while a recorded voice command is transcribed or executed. */
 type Activity = { recording: boolean; busy: boolean; rewriting: boolean; commandBusy?: boolean };
@@ -43,6 +51,61 @@ export function trayRoute(
     return recordingKind === null && !processing ? "paste-last" : "ignore";
   if (action === "start") return engineReady ? "start-dictation" : "ignore";
   return recordingKind === "command" ? "stop-command" : "stop-dictation";
+}
+
+/** Switching the microphone from the menu bar is only allowed while no recording or transcription runs. */
+export function trayMicrophoneSwitchEnabled({
+  recording,
+  busy,
+  recordingCommand = false,
+}: {
+  recording: boolean;
+  busy: boolean;
+  recordingCommand?: boolean;
+}): boolean {
+  return !recording && !recordingCommand && !busy;
+}
+
+/**
+ * Builds the local-only payload for `set_tray_microphones`, filtering out the synthetic
+ * `"default"` browser entry and deduplicating device IDs.
+ */
+export function buildTrayMicrophonePayload(
+  microphones: ReadonlyArray<{ deviceId: string; label: string }>,
+  selectedId: string,
+  enabled: boolean,
+): TrayMicrophonePayload {
+  const seen = new Set<string>(["default"]);
+  const devices: TrayMicrophoneOption[] = [];
+  for (const device of microphones) {
+    const id = device.deviceId.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const label = device.label.trim() || `Mikrofon ${devices.length + 1}`;
+    devices.push({ id, label });
+  }
+  const trimmedSelected = selectedId.trim();
+  const resolvedSelectedId =
+    trimmedSelected && devices.some((device) => device.id === trimmedSelected)
+      ? trimmedSelected
+      : "default";
+  return { devices, selectedId: resolvedSelectedId, enabled };
+}
+
+/**
+ * Validates a `tray-select-microphone` event payload and gates switching while busy or recording.
+ * Returns the accepted microphone ID or `null` when the selection must be ignored.
+ */
+export function resolveTrayMicrophoneSelection(
+  microphoneId: unknown,
+  microphones: ReadonlyArray<{ deviceId: string }>,
+  enabled: boolean,
+): string | null {
+  if (!enabled || typeof microphoneId !== "string") return null;
+  const id = microphoneId.trim();
+  if (!id) return null;
+  if (id === "default") return "default";
+  return microphones.some((device) => device.deviceId.trim() === id) ? id : null;
 }
 
 /** The menu entry "Letztes Diktat einfügen" needs a history entry and the Accessibility permission. */

@@ -2,10 +2,11 @@
 //!
 //! The state carries no dictated text: only one of three fixed names crosses the
 //! command boundary, so the tray cannot leak transcript data.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use tauri::{
     image::Image,
-    menu::{MenuBuilder, MenuItem, MenuItemBuilder},
+    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder},
     tray::{TrayIcon, TrayIconBuilder},
     AppHandle, Emitter, Manager, WindowEvent, Wry,
 };
@@ -14,10 +15,102 @@ const TRAY_ID: &str = "voicely-tray";
 const MENU_START: &str = "tray-start";
 const MENU_STOP: &str = "tray-stop";
 const MENU_PASTE_LAST: &str = "tray-paste-last";
+const MENU_MICROPHONE_SUBMENU: &str = "tray-microphone-submenu";
+const MENU_MICROPHONE_PREFIX: &str = "tray-mic:";
+const DEFAULT_MICROPHONE_ID: &str = "default";
+const DEFAULT_MICROPHONE_LABEL: &str = "Systemstandard";
 const MENU_OPEN: &str = "tray-open";
 const MENU_QUIT: &str = "tray-quit";
 /// Event that tells the main window to start or stop a dictation. Payload: "start", "stop" or "paste-last".
 pub const TRAY_ACTION_EVENT: &str = "tray-action";
+/// Event that tells the main window to switch the active microphone. Payload: `{ microphoneId }`.
+pub const TRAY_SELECT_MICROPHONE_EVENT: &str = "tray-select-microphone";
+
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TrayMicrophoneOption {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayMicrophoneEntry {
+    pub menu_id: String,
+    pub device_id: String,
+    pub label: String,
+    pub checked: bool,
+    pub enabled: bool,
+}
+
+fn sanitize_microphone_label(label: &str) -> String {
+    label
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn parse_microphone_menu_id(menu_id: &str) -> Option<&str> {
+    menu_id
+        .strip_prefix(MENU_MICROPHONE_PREFIX)
+        .filter(|id| !id.is_empty())
+}
+
+/// Builds the tray "Mikrofon" submenu entries with "Systemstandard" first, deduplicated and
+/// sanitized device labels, a check mark on the active device (falling back to "default"),
+/// and switching disabled when `enabled` is false.
+pub fn build_microphone_entries(
+    devices: &[TrayMicrophoneOption],
+    selected_id: &str,
+    enabled: bool,
+) -> Vec<TrayMicrophoneEntry> {
+    let mut seen_ids = HashSet::new();
+    seen_ids.insert(DEFAULT_MICROPHONE_ID.to_string());
+    let mut label_counts: HashMap<String, usize> = HashMap::new();
+    let mut custom_devices: Vec<(String, String)> = Vec::new();
+    for device in devices {
+        let id = device.id.trim();
+        if id.is_empty() || !seen_ids.insert(id.to_string()) {
+            continue;
+        }
+        let base_label = sanitize_microphone_label(&device.label);
+        let base_label = if base_label.is_empty() {
+            format!("Mikrofon {}", custom_devices.len() + 1)
+        } else {
+            base_label
+        };
+        let count = label_counts.entry(base_label.clone()).or_insert(0);
+        *count += 1;
+        let label = if *count == 1 {
+            base_label
+        } else {
+            format!("{base_label} ({count})")
+        };
+        custom_devices.push((id.to_string(), label));
+    }
+    let selected = selected_id.trim();
+    let active_custom = custom_devices.iter().any(|(id, _)| id == selected);
+    let mut entries = Vec::with_capacity(custom_devices.len() + 1);
+    entries.push(TrayMicrophoneEntry {
+        menu_id: format!("{MENU_MICROPHONE_PREFIX}{DEFAULT_MICROPHONE_ID}"),
+        device_id: DEFAULT_MICROPHONE_ID.to_string(),
+        label: DEFAULT_MICROPHONE_LABEL.to_string(),
+        checked: !active_custom,
+        enabled,
+    });
+    for (device_id, label) in custom_devices {
+        let checked = active_custom && device_id == selected;
+        entries.push(TrayMicrophoneEntry {
+            menu_id: format!("{MENU_MICROPHONE_PREFIX}{device_id}"),
+            device_id,
+            label,
+            checked,
+            enabled,
+        });
+    }
+    entries
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayState { Idle, Recording, Rewriting }
@@ -47,7 +140,19 @@ impl TrayState {
 #[derive(Serialize, Clone)]
 struct TrayAction { action: &'static str }
 
-pub struct TrayHandles { tray: TrayIcon<Wry>, start: MenuItem<Wry>, stop: MenuItem<Wry>, paste_last: MenuItem<Wry> }
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TraySelectMicrophone {
+    microphone_id: String,
+}
+
+pub struct TrayHandles {
+    tray: TrayIcon<Wry>,
+    start: MenuItem<Wry>,
+    stop: MenuItem<Wry>,
+    paste_last: MenuItem<Wry>,
+    microphones: Submenu<Wry>,
+}
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -62,10 +167,29 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let stop = MenuItemBuilder::with_id(MENU_STOP, "Diktat stoppen").enabled(false).build(app)?;
     // The window enables this entry when the history holds a dictation and Accessibility is granted.
     let paste_last = MenuItemBuilder::with_id(MENU_PASTE_LAST, "Letztes Diktat einfügen").enabled(false).build(app)?;
+    let default_mic = CheckMenuItemBuilder::with_id(
+        format!("{MENU_MICROPHONE_PREFIX}{DEFAULT_MICROPHONE_ID}"),
+        DEFAULT_MICROPHONE_LABEL,
+    )
+    .checked(true)
+    .build(app)?;
+    let microphones = SubmenuBuilder::with_id(app, MENU_MICROPHONE_SUBMENU, "Mikrofon")
+        .item(&default_mic)
+        .build()?;
     let open = MenuItemBuilder::with_id(MENU_OPEN, "Hauptfenster öffnen").build(app)?;
     // The main window hides on close, so the menu bar must offer a way to quit.
     let quit = MenuItemBuilder::with_id(MENU_QUIT, "Voicely Local beenden").build(app)?;
-    let menu = MenuBuilder::new(app).item(&start).item(&stop).item(&paste_last).separator().item(&open).separator().item(&quit).build()?;
+    let menu = MenuBuilder::new(app)
+        .item(&start)
+        .item(&stop)
+        .item(&paste_last)
+        .separator()
+        .item(&microphones)
+        .separator()
+        .item(&open)
+        .separator()
+        .item(&quit)
+        .build()?;
     let state = TrayState::Idle;
     let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(state.icon_bytes())?)
@@ -79,10 +203,19 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             MENU_PASTE_LAST => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "paste-last" }); }
             MENU_OPEN => show_main_window(app),
             MENU_QUIT => app.exit(0),
-            _ => {}
+            id => {
+                if let Some(microphone_id) = parse_microphone_menu_id(id) {
+                    let _ = app.emit(
+                        TRAY_SELECT_MICROPHONE_EVENT,
+                        TraySelectMicrophone {
+                            microphone_id: microphone_id.to_string(),
+                        },
+                    );
+                }
+            }
         })
         .build(app)?;
-    app.manage(TrayHandles { tray, start, stop, paste_last });
+    app.manage(TrayHandles { tray, start, stop, paste_last, microphones });
     keep_main_window_alive(app);
     Ok(())
 }
@@ -105,6 +238,34 @@ fn keep_main_window_alive(app: &AppHandle) {
 pub fn set_paste_last_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let handles = app.try_state::<TrayHandles>().ok_or("Menüleisten-Symbol wurde nicht initialisiert.")?;
     handles.paste_last.set_enabled(enabled).map_err(|e| e.to_string())
+}
+
+/// Rebuilds the "Mikrofon" submenu with local device labels and active/enabled flags.
+pub fn update_microphones(
+    app: &AppHandle,
+    devices: &[TrayMicrophoneOption],
+    selected_id: &str,
+    enabled: bool,
+) -> Result<(), String> {
+    let handles = app.try_state::<TrayHandles>().ok_or("Menüleisten-Symbol wurde nicht initialisiert.")?;
+    while handles
+        .microphones
+        .remove_at(0)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {}
+    for entry in build_microphone_entries(devices, selected_id, enabled) {
+        let item = CheckMenuItemBuilder::with_id(&entry.menu_id, &entry.label)
+            .checked(entry.checked)
+            .enabled(entry.enabled)
+            .build(app)
+            .map_err(|e| e.to_string())?;
+        handles
+            .microphones
+            .append(&item)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn apply_state(app: &AppHandle, state: TrayState) -> Result<(), String> {
@@ -158,5 +319,88 @@ mod tests {
         assert!(TrayState::Idle.is_template());
         assert!(TrayState::Rewriting.is_template());
         assert!(!TrayState::Recording.is_template());
+    }
+
+    #[test]
+    fn microphone_entries_put_default_first_and_mark_active_device() {
+        let devices = vec![
+            TrayMicrophoneOption {
+                id: "default".into(),
+                label: "Ignored Default".into(),
+            },
+            TrayMicrophoneOption {
+                id: "builtin".into(),
+                label: "  MacBook Pro\tMikrofon\n".into(),
+            },
+            TrayMicrophoneOption {
+                id: "headset".into(),
+                label: "USB Headset".into(),
+            },
+            TrayMicrophoneOption {
+                id: "headset".into(),
+                label: "Duplicate ID".into(),
+            },
+        ];
+        let entries = build_microphone_entries(&devices, "headset", true);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].device_id, "default");
+        assert_eq!(entries[0].label, "Systemstandard");
+        assert!(!entries[0].checked);
+        assert!(entries[0].enabled);
+
+        assert_eq!(entries[1].device_id, "builtin");
+        assert_eq!(entries[1].label, "MacBook Pro Mikrofon");
+        assert!(!entries[1].checked);
+        assert!(entries[1].enabled);
+
+        assert_eq!(entries[2].device_id, "headset");
+        assert_eq!(entries[2].label, "USB Headset");
+        assert!(entries[2].checked);
+        assert!(entries[2].enabled);
+    }
+
+    #[test]
+    fn microphone_entries_fall_back_to_default_and_disambiguate_labels() {
+        let devices = vec![
+            TrayMicrophoneOption {
+                id: "mic-1".into(),
+                label: "USB Audio".into(),
+            },
+            TrayMicrophoneOption {
+                id: "mic-2".into(),
+                label: "USB Audio".into(),
+            },
+            TrayMicrophoneOption {
+                id: "mic-3".into(),
+                label: "   ".into(),
+            },
+        ];
+        let entries = build_microphone_entries(&devices, "missing-id", true);
+        assert_eq!(entries.len(), 4);
+        assert!(entries[0].checked);
+        assert_eq!(entries[0].device_id, "default");
+        assert_eq!(entries[1].label, "USB Audio");
+        assert_eq!(entries[2].label, "USB Audio (2)");
+        assert_eq!(entries[3].label, "Mikrofon 3");
+        assert!(!entries[1].checked && !entries[2].checked && !entries[3].checked);
+    }
+
+    #[test]
+    fn microphone_entries_disable_switching_while_recording() {
+        let devices = vec![TrayMicrophoneOption {
+            id: "headset".into(),
+            label: "USB Headset".into(),
+        }];
+        let entries = build_microphone_entries(&devices, "headset", false);
+        assert!(entries.iter().all(|entry| !entry.enabled));
+        assert!(entries[1].checked);
+    }
+
+    #[test]
+    fn parses_microphone_menu_ids_only_with_prefix() {
+        assert_eq!(parse_microphone_menu_id("tray-mic:default"), Some("default"));
+        assert_eq!(parse_microphone_menu_id("tray-mic:usb-1"), Some("usb-1"));
+        assert_eq!(parse_microphone_menu_id("tray-mic:"), None);
+        assert_eq!(parse_microphone_menu_id("tray-start"), None);
     }
 }

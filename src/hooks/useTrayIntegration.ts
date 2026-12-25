@@ -3,9 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, type MutableRefObject } from "react";
 import { disposeWhenUnmounted } from "../events";
 import {
+  buildTrayMicrophonePayload,
   isTrayAction,
   pasteLastEnabled,
+  resolveTrayMicrophoneSelection,
   TRAY_ACTION_EVENT,
+  TRAY_SELECT_MICROPHONE_EVENT,
+  trayMicrophoneSwitchEnabled,
   trayRoute,
   trayStateFor,
   type TrayAction,
@@ -25,6 +29,9 @@ export function useTrayIntegration({
   historyCount,
   accessibilityGranted,
   pasteLast,
+  microphones,
+  microphoneId,
+  onSelectMicrophone,
 }: {
   ready: boolean;
   recording: boolean;
@@ -38,15 +45,26 @@ export function useTrayIntegration({
   historyCount: number;
   accessibilityGranted: boolean;
   pasteLast: () => Promise<void>;
+  microphones: ReadonlyArray<{ deviceId: string; label: string }>;
+  microphoneId: string;
+  onSelectMicrophone: (microphoneId: string) => void;
 }) {
   // Menu-bar entries "start" and "stop" run the same code path as the global shortcut.
   const pastingRef = useRef(false);
   const trayActionRef = useRef<(action: TrayAction) => void>(() => undefined);
+  const trayMicrophoneSelectRef = useRef<(id: unknown) => void>(() => undefined);
   useEffect(() => {
     return disposeWhenUnmounted(
       listen<{ action?: unknown }>(TRAY_ACTION_EVENT, (event) => {
         const action = event.payload?.action;
         if (isTrayAction(action)) trayActionRef.current(action);
+      }),
+    );
+  }, []);
+  useEffect(() => {
+    return disposeWhenUnmounted(
+      listen<{ microphoneId?: unknown }>(TRAY_SELECT_MICROPHONE_EVENT, (event) => {
+        trayMicrophoneSelectRef.current(event.payload?.microphoneId);
       }),
     );
   }, []);
@@ -65,6 +83,16 @@ export function useTrayIntegration({
   useEffect(() => {
     void invoke("set_tray_paste_last_enabled", { enabled: pasteLastOk }).catch(() => undefined);
   }, [pasteLastOk]);
+  // Sync local input devices and active microphone to the "Mikrofon" submenu; disabled while busy.
+  const microphoneSwitchOk = trayMicrophoneSwitchEnabled({ recording, busy, recordingCommand });
+  useEffect(() => {
+    const payload = buildTrayMicrophonePayload(microphones, microphoneId, microphoneSwitchOk);
+    void invoke("set_tray_microphones", payload).catch((error) => {
+      void invoke("log_diagnostic", {
+        message: `[tray] microphone menu update failed: ${String(error).slice(0, 200)}`,
+      }).catch(() => undefined);
+    });
+  }, [microphones, microphoneId, microphoneSwitchOk]);
   trayActionRef.current = (action) => {
     const route = trayRoute(action, recordingKindRef.current, ready, busy || rewriting);
     if (route === "ignore") return;
@@ -78,5 +106,9 @@ export function useTrayIntegration({
     } else if (route === "start-dictation") void startRecording();
     else if (route === "stop-command") void stopCommand();
     else void stop();
+  };
+  trayMicrophoneSelectRef.current = (selected) => {
+    const nextId = resolveTrayMicrophoneSelection(selected, microphones, microphoneSwitchOk);
+    if (nextId !== null) onSelectMicrophone(nextId);
   };
 }
