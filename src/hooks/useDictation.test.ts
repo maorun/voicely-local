@@ -147,4 +147,24 @@ describe("useDictation maximum recording length", () => {
       await result.current.stop();
     });
   });
+
+  it("passes overlay placement and saved position to show_dictation_overlay", async () => {
+    const settings = testSettings({
+      overlayPlacement: "rememberPosition",
+      overlayPosition: { x: 250, y: 400 },
+    });
+    const { result } = renderDictation(settings);
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("show_dictation_overlay", {
+      placement: "rememberPosition",
+      savedPosition: { x: 250, y: 400 },
+    });
+
+    await act(async () => {
+      await result.current.stop();
+    });
+  });
 });

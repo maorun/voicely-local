@@ -16,7 +16,24 @@ export const MAX_RECORDING_MINUTES_OPTIONS: readonly MaxRecordingMinutes[] = [
 export type TextModelIdleMinutes = 1 | 5 | 15;
 export const TEXT_MODEL_IDLE_MINUTES: readonly TextModelIdleMinutes[] = [1, 5, 15];
 export type TranslationLanguage = "en" | "de" | "fr" | "es";
+export type OverlayPlacement = "activeWindow" | "rememberPosition";
+export const OVERLAY_PLACEMENTS: readonly OverlayPlacement[] = ["activeWindow", "rememberPosition"];
+export type OverlayPosition = { x: number; y: number };
 export type CustomAppCommand = { phrase: string; appPath: string };
+
+export function sanitizeOverlayPosition(value: unknown): OverlayPosition | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { x, y } = value as { x?: unknown; y?: unknown };
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  ) {
+    return null;
+  }
+  return { x, y };
+}
 
 export type Settings = {
   language: string;
@@ -49,6 +66,9 @@ export type Settings = {
   historyMaxAgeDays: number;
   whisperVocabulary: string[];
   userActions: UserAction[];
+  overlayPlacement: OverlayPlacement;
+  /** Last logical screen coordinates of the dragged dictation overlay. Device-bound, not exported. */
+  overlayPosition: OverlayPosition | null;
 };
 
 /** The part of `Storage` that the settings code uses. */
@@ -86,6 +106,8 @@ export const DEFAULT_SETTINGS: Settings = {
   historyMaxAgeDays: 0,
   whisperVocabulary: [],
   userActions: [],
+  overlayPlacement: "activeWindow",
+  overlayPosition: null,
 };
 
 /** Reads the stored settings, applies the one-time migrations and sanitizes the lists. */
@@ -109,6 +131,9 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   if (!MAX_RECORDING_MINUTES_OPTIONS.includes(loaded.maxRecordingMinutes))
     loaded.maxRecordingMinutes = 10;
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
+  if (!OVERLAY_PLACEMENTS.includes(loaded.overlayPlacement))
+    loaded.overlayPlacement = "activeWindow";
+  loaded.overlayPosition = sanitizeOverlayPosition(loaded.overlayPosition);
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);
   loaded.userActions = sanitizeUserActions(loaded.userActions);

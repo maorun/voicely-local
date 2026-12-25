@@ -5,6 +5,8 @@ import {
   type CustomAppCommand,
   type MaxRecordingMinutes,
   MAX_RECORDING_MINUTES_OPTIONS,
+  type OverlayPlacement,
+  OVERLAY_PLACEMENTS,
   type RecordingMode,
   type Settings,
   type SilenceSeconds,
@@ -60,6 +62,7 @@ export const TRANSFER_KEYS = [
   "appProfiles",
   "whisperVocabulary",
   "userActions",
+  "overlayPlacement",
 ] as const satisfies readonly (keyof Settings)[];
 
 export type TransferKey = (typeof TRANSFER_KEYS)[number];
@@ -194,6 +197,9 @@ export function parseSettingsImport(text: string): SettingsImportResult {
     appProfiles: sanitizeProfiles(raw.appProfiles),
     whisperVocabulary: normalizeTerms(raw.whisperVocabulary),
     userActions: sanitizeUserActions(raw.userActions),
+    overlayPlacement:
+      oneOf<OverlayPlacement>(raw.overlayPlacement, OVERLAY_PLACEMENTS) ??
+      defaults.overlayPlacement,
   };
   const known = new Set<string>(TRANSFER_KEYS);
   const ignored = Object.keys(raw).filter((key) => !known.has(key));

@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Keep the dragged overlay position across dictations
-
-- **Rank:** Feature model. Total 28/40 (dictation 6, privacy 9, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** feature, overlay, ui.
-- **Location:** `src-tauri/src/lib.rs` (`show_dictation_overlay`, `active_window_overlay_position`), `src/DictationOverlay.tsx`, `src/settings.ts`.
-- **Problem:** The user can drag the dictation overlay during a recording, but `show_dictation_overlay` centers it and moves it to the focused window again on the next dictation.
-- **Goal:** Add an overlay placement setting ("Am aktiven Fenster" as default, or "Letzte Position merken"). When "Letzte Position merken" is active, store the dragged logical coordinates locally and restore them when they lie inside a connected monitor; fall back to screen center otherwise.
-- **Acceptance test:** A Rust unit test validates saved coordinates against monitor bounds and falls back to center when a monitor is missing.
-
 ### Keep a persistent Whisper worker during active sessions
 
 - **Rank:** Feature model. Total 28/40 (dictation 10, privacy 9, harmony 6, safety 3). Effort L. Estimate.

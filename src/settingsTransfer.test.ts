@@ -58,11 +58,13 @@ describe("buildSettingsExport", () => {
       microphoneId: "secret-device",
       correctionMemoryUrl: "http://127.0.0.1:1",
       historyMaxEntries: 3,
+      overlayPosition: { x: 320, y: 240 },
     });
     expect(text).not.toContain("secret-device");
     expect(text).not.toContain("microphoneId");
     expect(text).not.toContain("correctionMemory");
     expect(text).not.toContain("historyMax");
+    expect(text).not.toContain("overlayPosition");
   });
 });
 
@@ -167,6 +169,17 @@ describe("recording sound", () => {
     expect(off.settings.recordingSoundEnabled).toBe(false);
     const wrong = imported(wrap({ recordingSoundEnabled: "no" }));
     expect(wrong.settings.recordingSoundEnabled).toBe(DEFAULT_SETTINGS.recordingSoundEnabled);
+  });
+});
+
+describe("overlay placement", () => {
+  it("round-trips overlayPlacement and falls back to activeWindow for invalid values", () => {
+    const remembered = imported(
+      buildSettingsExport({ ...DEFAULT_SETTINGS, overlayPlacement: "rememberPosition" }),
+    );
+    expect(remembered.settings.overlayPlacement).toBe("rememberPosition");
+    const wrong = imported(wrap({ overlayPlacement: "floating" }));
+    expect(wrong.settings.overlayPlacement).toBe("activeWindow");
   });
 });
 
