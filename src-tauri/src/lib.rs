@@ -1115,7 +1115,11 @@ fn execute_voice_command(command: String, custom_apps: Vec<CustomAppCommand>) ->
 #[tauri::command(async)]
 fn frontmost_application_name() -> Option<String> {
     #[cfg(target_os = "macos")]
-    { Command::new("osascript").args(["-e", r#"tell application "System Events" to get name of first process whose frontmost is true"#]).output().ok().and_then(|output| if output.status.success() { Some(String::from_utf8_lossy(&output.stdout).trim().to_string()) } else { None }).filter(|name| !name.is_empty()) }
+    {
+        let (_, name) = frontmost_application_identity();
+        let trimmed = name.trim();
+        if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+    }
     #[cfg(not(target_os = "macos"))]
     { None }
 }
@@ -1143,13 +1147,19 @@ fn lsappinfo_value(output: &str, marker: &str) -> String {
     let rest = if marker.is_empty() { Some(output) } else { output.split_once(marker).map(|(_, rest)| rest) };
     rest.and_then(|rest| rest.strip_prefix('"')).and_then(|rest| rest.split_once('"')).map(|(value, _)| value.to_string()).unwrap_or_default()
 }
+/// Parses the frontmost application name from `lsappinfo info -only name` output.
+fn lsappinfo_application_name(output: &str) -> Option<String> {
+    let name = lsappinfo_value(output, "");
+    let trimmed = name.trim();
+    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+}
 /// Reads the frontmost app through `lsappinfo`, which needs no Automation permission, unlike System Events.
 #[cfg(target_os = "macos")]
 fn frontmost_application_identity() -> (String, String) {
     let run = |args: &[&str]| Command::new("lsappinfo").args(args).output().ok().filter(|output| output.status.success()).map(|output| String::from_utf8_lossy(&output.stdout).to_string()).unwrap_or_default();
     let front = run(&["front"]).trim().to_string();
     if front.is_empty() { return (String::new(), String::new()); }
-    (lsappinfo_value(&run(&["info", "-only", "bundlepath", &front]), "bundle path="), lsappinfo_value(&run(&["info", "-only", "name", &front]), ""))
+    (lsappinfo_value(&run(&["info", "-only", "bundlepath", &front]), "bundle path="), lsappinfo_application_name(&run(&["info", "-only", "name", &front])).unwrap_or_default())
 }
 /// Polls `identity` until the target app owns the focus. Fails after `timeout` so the text is never pasted elsewhere.
 fn wait_for_focus(target: &str, timeout: Duration, poll: Duration, identity: impl Fn() -> (String, String)) -> Result<(), String> {
@@ -1363,6 +1373,15 @@ mod tests {
         // The name request reports `bundle path=[ NULL ]`, which must not parse as a path.
         assert_eq!(lsappinfo_value(name, "bundle path="), "");
         assert_eq!(lsappinfo_value("", ""), "");
+    }
+
+    #[test]
+    fn lsappinfo_application_name_parses_name_and_returns_none_when_empty() {
+        let name = "\"Herdr\" ASN:0x0-0x6a06a: (in front) \n    bundleID=[ NULL ] \n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n\n";
+        assert_eq!(lsappinfo_application_name(name).as_deref(), Some("Herdr"));
+        assert_eq!(lsappinfo_application_name(""), None);
+        assert_eq!(lsappinfo_application_name("   \n"), None);
+        assert_eq!(lsappinfo_application_name("[ NULL ] ASN:0x0-0x6a06a: (in front)"), None);
     }
 
     #[test]

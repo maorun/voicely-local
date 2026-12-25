@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Read the frontmost app without System Events
-
-- **Rank:** Feature model. Total 32/40 (dictation 7, privacy 9, harmony 9, safety 7). Effort S. Estimate.
-- **Area:** fix, privacy, settings.
-- **Location:** `src-tauri/src/lib.rs` (`frontmost_application_name`, `frontmost_application_identity`, `lsappinfo_value`), `src/appProfiles.ts` (`lookupProfile`).
-- **Problem:** `frontmost_application_name` calls `osascript` with `System Events`. That call triggers a macOS Automation permission dialog when a user adds an app profile, while `frontmost_application_identity` already reads the frontmost app through `lsappinfo` without that permission.
-- **Goal:** Change `frontmost_application_name` to read the application name from `frontmost_application_identity` through `lsappinfo`. Remove the `osascript` call to `System Events` from this command.
-- **Acceptance test:** A Rust unit test parses `lsappinfo` output into the application name and returns `None` for empty output. Starting a dictation with an app profile active triggers no Automation dialog.
-
 ### Run local self-correction for English
 
 - **Rank:** Feature model. Total 30/40 (dictation 8, privacy 9, harmony 8, safety 5). Effort S. Estimate.
