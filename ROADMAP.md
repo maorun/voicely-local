@@ -47,15 +47,6 @@ No open entry.
 - **Goal:** Add a "Nur angeheftete" toggle and a language filter dropdown (from the languages present in the history) to `HistoryView`. Apply both filters to the visible list and to the Markdown and JSON export.
 - **Acceptance test:** Unit tests of the filter helper return only pinned entries when the pinned toggle is on, and only matching language entries when a language is selected.
 
-### Show the character count and a clear button in the editor
-
-- **Rank:** Feature model. Total 25/40 (dictation 4, privacy 9, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** feature, ui.
-- **Location:** `src/views/WorkspaceView.tsx`, `src/styles.css`.
-- **Problem:** The editor footer shows only the word count and has no single-click action to clear the editor text when "Diktat an Cursor einfügen" is active and the user starts a fresh note.
-- **Goal:** Show both word count and character count in the editor footer, and add a "Leeren" button that clears the editor text, resets the cursor selection and clears the rewrite undo state.
-- **Acceptance test:** Clicking "Leeren" sets the editor text to empty, disables the button when the editor is empty and hides any active "Rückgängig" button.
-
 ### Show the raw transcript below the editor on request
 
 - **Rank:** Feature model. Total 24/40 (dictation 5, privacy 8, harmony 6, safety 5). Effort S. Estimate.

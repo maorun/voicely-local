@@ -371,14 +371,18 @@ button:disabled {
   padding-top: 13px;
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   font: 11px "DM Mono";
   color: var(--subtle);
 }
 .output-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
+.clear,
 .paste {
   border: 1px solid var(--border-strong);
   background: transparent;
@@ -389,6 +393,7 @@ button:disabled {
   cursor: pointer;
   margin-top: -7px;
 }
+.clear:hover:not(:disabled),
 .paste:hover:not(:disabled) {
   border-color: var(--accent-line);
   color: var(--accent-text);
