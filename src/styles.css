@@ -989,15 +989,49 @@ button:disabled {
   font-size: 21px;
   letter-spacing: -0.8px;
 }
-.history-search {
-  width: 100%;
+.history-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   margin: 16px 0 10px;
+}
+.history-search {
+  flex: 1 1 220px;
+  min-width: 0;
   background: var(--surface-item);
   color: var(--text-body);
   border: 1px solid var(--border-strong);
   border-radius: 7px;
   padding: 10px;
   font: 13px Manrope;
+}
+.history-filter-select {
+  background: var(--surface-item);
+  color: var(--text-body);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 10px;
+  font: 13px Manrope;
+}
+.history-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface-item);
+  color: var(--text-body);
+  font: 13px Manrope;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.history-filter-toggle input {
+  margin: 0;
+  accent-color: var(--accent-line);
+  cursor: pointer;
 }
 .history-list {
   display: grid;

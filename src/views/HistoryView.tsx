@@ -4,6 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import {
   buildHistoryExport,
   computeDailyStats,
+  filterHistory,
+  historyLanguages,
   type DictationEntry,
   type HistoryExportFormat,
 } from "../history";
@@ -25,12 +27,21 @@ export default function HistoryView({
   onStatus: (message: string) => void;
 }) {
   const [historyQuery, setHistoryQuery] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [languageFilter, setLanguageFilter] = useState("");
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
-  const visibleHistory = history.filter((entry) =>
-    `${entry.text} ${entry.raw}`
-      .toLocaleLowerCase()
-      .includes(historyQuery.trim().toLocaleLowerCase()),
+  const languages = useMemo(() => historyLanguages(history), [history]);
+  const activeLanguage = languages.includes(languageFilter) ? languageFilter : "";
+  const hasActiveFilter = Boolean(historyQuery.trim() || pinnedOnly || activeLanguage);
+  const visibleHistory = useMemo(
+    () =>
+      filterHistory(history, {
+        query: historyQuery,
+        pinnedOnly,
+        language: activeLanguage,
+      }),
+    [history, historyQuery, pinnedOnly, activeLanguage],
   );
   const dailyStats = useMemo(() => computeDailyStats(history).slice(0, 7), [history]);
   // Export the visible entries. Rust opens the save dialog and writes the file, so the WebView never picks the path.
@@ -45,7 +56,7 @@ export default function HistoryView({
       });
       if (saved) {
         onStatus(
-          `${visibleHistory.length} Diktate exportiert${historyQuery.trim() ? " (Suchfilter aktiv)" : ""}`,
+          `${visibleHistory.length} Diktate exportiert${hasActiveFilter ? " (Filter aktiv)" : ""}`,
         );
       }
     } catch (error) {
@@ -117,12 +128,35 @@ export default function HistoryView({
           <p>Median pro Tag, nur Aufnahmedauer. Alle Werte stammen aus dem lokalen Verlauf.</p>
         </details>
       )}
-      <input
-        className="history-search"
-        value={historyQuery}
-        onChange={(event) => setHistoryQuery(event.target.value)}
-        placeholder="Diktate lokal durchsuchen …"
-      />
+      <div className="history-filters">
+        <input
+          className="history-search"
+          value={historyQuery}
+          onChange={(event) => setHistoryQuery(event.target.value)}
+          placeholder="Diktate lokal durchsuchen …"
+        />
+        <select
+          aria-label="Nach Sprache filtern"
+          className="history-filter-select"
+          value={activeLanguage}
+          onChange={(event) => setLanguageFilter(event.target.value)}
+        >
+          <option value="">Alle Sprachen</option>
+          {languages.map((lang) => (
+            <option key={lang} value={lang}>
+              {lang.toUpperCase()}
+            </option>
+          ))}
+        </select>
+        <label className="history-filter-toggle">
+          <input
+            type="checkbox"
+            checked={pinnedOnly}
+            onChange={(event) => setPinnedOnly(event.target.checked)}
+          />
+          <span>Nur angeheftete</span>
+        </label>
+      </div>
       {visibleHistory.length ? (
         <div className="history-list">
           {visibleHistory.map((entry) => (
@@ -156,7 +190,7 @@ export default function HistoryView({
       ) : (
         <p className="history-empty">
           {history.length
-            ? "Keine lokalen Diktate entsprechen der Suche."
+            ? "Keine lokalen Diktate entsprechen den Filtern."
             : "Noch keine Diktate gespeichert. Audio wird niemals im Verlauf abgelegt."}
         </p>
       )}

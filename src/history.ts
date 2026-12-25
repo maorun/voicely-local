@@ -134,6 +134,36 @@ function isEntry(value: unknown): value is DictationEntry {
   );
 }
 
+export type HistoryFilter = {
+  query?: string;
+  pinnedOnly?: boolean;
+  language?: string;
+};
+
+function normalizeLanguage(language: string | undefined): string {
+  return (language?.trim() || "de").toLowerCase();
+}
+
+// Sorted unique normalized language codes present in the history; empty values default to "de".
+export function historyLanguages(entries: readonly DictationEntry[]): string[] {
+  return [...new Set(entries.map((entry) => normalizeLanguage(entry.language)))].sort();
+}
+
+// Filter history entries by text search, pinned state, and normalized language code.
+export function filterHistory(
+  entries: readonly DictationEntry[],
+  filter: HistoryFilter,
+): DictationEntry[] {
+  const query = filter.query?.trim().toLocaleLowerCase() ?? "";
+  const language = filter.language?.trim().toLowerCase() ?? "";
+  return entries.filter((entry) => {
+    if (filter.pinnedOnly && entry.pinned !== true) return false;
+    if (language && normalizeLanguage(entry.language) !== language) return false;
+    if (query && !`${entry.text} ${entry.raw}`.toLocaleLowerCase().includes(query)) return false;
+    return true;
+  });
+}
+
 export type HistoryExportFormat = "markdown" | "json";
 
 // The export holds text and metadata only. It never holds an audio field.

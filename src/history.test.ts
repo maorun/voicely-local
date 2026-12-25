@@ -6,7 +6,9 @@ import {
   computeDailyStats,
   countRemovedByRetention,
   countRemovedByToggle,
+  filterHistory,
   hasRecordingDuration,
+  historyLanguages,
   loadHistory,
   normalizeRetention,
   parseRetentionDraft,
@@ -491,5 +493,68 @@ describe("computeDailyStats", () => {
       }),
     ).toBe(false);
     expect(hasRecordingDuration(statEntry("c", new Date(), 1, NaN))).toBe(false);
+  });
+});
+
+describe("historyLanguages and filterHistory", () => {
+  const entries: DictationEntry[] = [
+    {
+      ...entry("de-pinned", 0),
+      text: "Hallo Welt",
+      raw: "hallo welt",
+      language: "de",
+      pinned: true,
+    },
+    {
+      ...entry("en-pinned", 1),
+      text: "Hello World",
+      raw: "hello world",
+      language: "EN",
+      pinned: true,
+    },
+    { ...entry("de-plain", 2), text: "Noch ein Entwurf", raw: "noch ein entwurf", language: "" },
+    { ...entry("en-plain", 3), text: "Another draft", raw: "raw keyword", language: "en" },
+  ];
+
+  it("collects sorted unique normalized language codes and defaults empty language to de", () => {
+    expect(historyLanguages(entries)).toEqual(["de", "en"]);
+    expect(historyLanguages([{ ...entry("empty", 0), language: "  " }])).toEqual(["de"]);
+    expect(historyLanguages([])).toEqual([]);
+  });
+
+  it("returns all entries when no filter is active", () => {
+    expect(filterHistory(entries, {}).map((item) => item.id)).toEqual([
+      "de-pinned",
+      "en-pinned",
+      "de-plain",
+      "en-plain",
+    ]);
+  });
+
+  it("returns only pinned entries when pinnedOnly is enabled", () => {
+    expect(filterHistory(entries, { pinnedOnly: true }).map((item) => item.id)).toEqual([
+      "de-pinned",
+      "en-pinned",
+    ]);
+  });
+
+  it("filters by normalized language code including entries with empty language as de", () => {
+    expect(filterHistory(entries, { language: "en" }).map((item) => item.id)).toEqual([
+      "en-pinned",
+      "en-plain",
+    ]);
+    expect(filterHistory(entries, { language: "DE" }).map((item) => item.id)).toEqual([
+      "de-pinned",
+      "de-plain",
+    ]);
+  });
+
+  it("combines pinnedOnly, language, and text search across text and raw fields", () => {
+    const matched = filterHistory(entries, { pinnedOnly: true, language: "en", query: "  world " });
+    expect(matched.map((item) => item.id)).toEqual(["en-pinned"]);
+    const rawMatch = filterHistory(entries, { language: "en", query: "keyword" });
+    expect(rawMatch.map((item) => item.id)).toEqual(["en-plain"]);
+    const none = filterHistory(entries, { pinnedOnly: true, language: "de", query: "entwurf" });
+    expect(none).toEqual([]);
   });
 });
