@@ -31,8 +31,10 @@ export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps)
         Sprachbefehle <span>⌄</span>
       </summary>
       <p>
-        Steuere Apps oder benutzerdefinierte Anwendungen mit Sprachbefehlen. Integrierte Apps: Mail,
-        Kalender, iTerm, Notizen (kein Slack oder Shell-Befehle).
+        Steuere Apps oder benutzerdefinierte Anwendungen mit Sprachbefehlen. Integrierte Befehle:
+        Mail, Kalender, iTerm, Notizen sowie „Letztes Diktat einfügen“ / „Wiederhole letztes Diktat“
+        (englisch „Paste last dictation“ / „Repeat last dictation“, benötigt Bedienungshilfen; kein
+        Slack oder Shell-Befehle).
       </p>
       <label className="shortcut-setting">
         Sprachbefehl-Shortcut{" "}

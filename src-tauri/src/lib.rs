@@ -1089,27 +1089,46 @@ async fn request_accessibility_permission() -> bool {
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
 struct CustomAppCommand { phrase: String, app_path: String }
 
+#[derive(Debug, PartialEq, Eq)]
+enum VoiceCommandAction {
+    OpenApp { app: String, is_custom: bool },
+    PasteLast,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum VoiceCommandResult {
+    OpenedApp { message: String },
+    PasteLast,
+}
+
 /// Whisper capitalises and punctuates transcripts ("Öffne Mail."), so compare commands by words only.
 fn normalize_voice_command(value: &str) -> String {
     value.to_lowercase().split_whitespace().map(|word| word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-')).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
-fn resolve_voice_command(command: &str, custom_apps: &[CustomAppCommand]) -> Option<(String, bool)> {
+fn resolve_voice_command(command: &str, custom_apps: &[CustomAppCommand]) -> Option<VoiceCommandAction> {
     let normalized = normalize_voice_command(command);
     match normalized.as_str() {
-        "öffne meine e-mails" | "öffne meine emails" | "öffne mail" => Some(("Mail".to_string(), false)),
-        "öffne kalender" | "öffne meinen kalender" => Some(("Calendar".to_string(), false)),
-        "öffne iterm" | "öffne terminal" | "öffne mein terminal" => Some(("iTerm".to_string(), false)),
-        "öffne notizen" | "öffne meine notizen" => Some(("Notes".to_string(), false)),
-        _ => custom_apps.iter().find(|entry| !normalized.is_empty() && normalized == normalize_voice_command(&entry.phrase)).map(|entry| (entry.app_path.clone(), true)),
+        "öffne meine e-mails" | "öffne meine emails" | "öffne mail" => Some(VoiceCommandAction::OpenApp { app: "Mail".to_string(), is_custom: false }),
+        "öffne kalender" | "öffne meinen kalender" => Some(VoiceCommandAction::OpenApp { app: "Calendar".to_string(), is_custom: false }),
+        "öffne iterm" | "öffne terminal" | "öffne mein terminal" => Some(VoiceCommandAction::OpenApp { app: "iTerm".to_string(), is_custom: false }),
+        "öffne notizen" | "öffne meine notizen" => Some(VoiceCommandAction::OpenApp { app: "Notes".to_string(), is_custom: false }),
+        "letztes diktat einfügen" | "wiederhole letztes diktat" | "paste last dictation" | "repeat last dictation" => Some(VoiceCommandAction::PasteLast),
+        _ => custom_apps.iter().find(|entry| !normalized.is_empty() && normalized == normalize_voice_command(&entry.phrase)).map(|entry| VoiceCommandAction::OpenApp { app: entry.app_path.clone(), is_custom: true }),
     }
 }
 #[tauri::command(async)]
-fn execute_voice_command(command: String, custom_apps: Vec<CustomAppCommand>) -> Result<String, String> {
-    let (app, is_custom) = resolve_voice_command(&command, &custom_apps).ok_or_else(|| "Befehl nicht erkannt. Verfügbar sind Mail, Kalender, iTerm, Notizen und deine eigenen App-Befehle.".to_string())?;
-    if is_custom && (!app.ends_with(".app") || !std::path::Path::new(&app).is_dir()) { return Err("Der konfigurierte App-Befehl verweist nicht auf ein lokales .app-Bundle.".into()); }
-    let status = if is_custom { Command::new("open").arg(&app).status() } else { Command::new("open").args(["-a", &app]).status() }.map_err(|error| format!("App konnte nicht geöffnet werden: {error}"))?;
-    if !status.success() { return Err("Die gewünschte lokale App konnte nicht geöffnet werden.".into()); }
-    Ok(format!("{} wird geöffnet", if is_custom { command } else { app }))
+fn execute_voice_command(command: String, custom_apps: Vec<CustomAppCommand>) -> Result<VoiceCommandResult, String> {
+    match resolve_voice_command(&command, &custom_apps) {
+        Some(VoiceCommandAction::PasteLast) => Ok(VoiceCommandResult::PasteLast),
+        Some(VoiceCommandAction::OpenApp { app, is_custom }) => {
+            if is_custom && (!app.ends_with(".app") || !std::path::Path::new(&app).is_dir()) { return Err("Der konfigurierte App-Befehl verweist nicht auf ein lokales .app-Bundle.".into()); }
+            let status = if is_custom { Command::new("open").arg(&app).status() } else { Command::new("open").args(["-a", &app]).status() }.map_err(|error| format!("App konnte nicht geöffnet werden: {error}"))?;
+            if !status.success() { return Err("Die gewünschte lokale App konnte nicht geöffnet werden.".into()); }
+            Ok(VoiceCommandResult::OpenedApp { message: format!("{} wird geöffnet", if is_custom { command } else { app }) })
+        }
+        None => Err("Befehl nicht erkannt. Verfügbar sind Mail, Kalender, iTerm, Notizen, „Letztes Diktat einfügen“ und deine eigenen App-Befehle.".to_string()),
+    }
 }
 
 #[tauri::command(async)]
@@ -1710,11 +1729,21 @@ mod tests {
     #[test]
     fn voice_commands_ignore_whisper_punctuation_and_case() {
         let custom = vec![CustomAppCommand { phrase: "Öffne Notion".into(), app_path: "/Applications/Notion.app".into() }];
-        assert_eq!(resolve_voice_command("Öffne Mail.", &custom), Some(("Mail".to_string(), false)));
-        assert_eq!(resolve_voice_command("  öffne   meine E-Mails! ", &custom), Some(("Mail".to_string(), false)));
-        assert_eq!(resolve_voice_command("Öffne Notion.", &custom), Some(("/Applications/Notion.app".to_string(), true)));
+        assert_eq!(resolve_voice_command("Öffne Mail.", &custom), Some(VoiceCommandAction::OpenApp { app: "Mail".to_string(), is_custom: false }));
+        assert_eq!(resolve_voice_command("  öffne   meine E-Mails! ", &custom), Some(VoiceCommandAction::OpenApp { app: "Mail".to_string(), is_custom: false }));
+        assert_eq!(resolve_voice_command("Öffne Notion.", &custom), Some(VoiceCommandAction::OpenApp { app: "/Applications/Notion.app".to_string(), is_custom: true }));
         assert_eq!(resolve_voice_command("Lösche alles.", &custom), None);
         assert_eq!(resolve_voice_command("...", &[CustomAppCommand { phrase: "".into(), app_path: "/Applications/Notion.app".into() }]), None);
+    }
+
+    #[test]
+    fn voice_commands_resolve_paste_last_phrases() {
+        let custom = vec![CustomAppCommand { phrase: "Öffne Notion".into(), app_path: "/Applications/Notion.app".into() }];
+        assert_eq!(resolve_voice_command("Letztes Diktat einfügen.", &custom), Some(VoiceCommandAction::PasteLast));
+        assert_eq!(resolve_voice_command("  Wiederhole   letztes Diktat! ", &custom), Some(VoiceCommandAction::PasteLast));
+        assert_eq!(resolve_voice_command("Paste last dictation.", &custom), Some(VoiceCommandAction::PasteLast));
+        assert_eq!(resolve_voice_command("Repeat last dictation!", &custom), Some(VoiceCommandAction::PasteLast));
+        assert_eq!(resolve_voice_command("Letztes Diktat löschen.", &custom), None);
     }
 
     #[test]

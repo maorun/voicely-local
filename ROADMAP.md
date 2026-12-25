@@ -54,15 +54,6 @@ No open entry.
 - **Goal:** Add a persistent stdin/stdout JSON-line worker mode to `whisper-worker` with a bounded idle timeout, and terminate it immediately on model switch, cancel or deadline timeout.
 - **Acceptance test:** A Rust unit test sends two transcription requests to one worker session without reloading the model, and verifies that a cancel or timeout terminates and cleans up the worker.
 
-### Add a voice command to paste the last dictation
-
-- **Rank:** Feature model. Total 27/40 (dictation 7, privacy 8, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** feature, voice-commands, paste.
-- **Location:** `src-tauri/src/lib.rs` (`resolve_voice_command`, `execute_voice_command`), `src/hooks/useVoiceCommands.ts`, `src/VoiceCommandsSettings.tsx`.
-- **Problem:** Voice commands can only open local macOS apps. A user who wants to paste the last dictation again hands-free must click the menu-bar tray item.
-- **Goal:** Add fixed local voice-command phrases ("letztes Diktat einfügen", "wiederhole letztes Diktat") to the allowlist that trigger the existing clipboard-restoring paste of the newest history entry when Accessibility permission is granted.
-- **Acceptance test:** Unit tests match the new phrases in `resolve_voice_command` and verify that no paste runs when the history is empty or Accessibility permission is missing.
-
 ## Priority 3
 
 ### Filter the history by language and pinned state
