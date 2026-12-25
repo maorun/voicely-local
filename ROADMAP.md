@@ -18,6 +18,7 @@ Rules for this file:
 - Priority 1 is the exception. It holds faults that break dictation, break the paste path or leak local data. It has no score band.
 - Keep `No open entry.` in a priority section that has no open item, so Markdown section validation passes.
 - Keep each entry inside the privacy rules of `AGENTS.md`. No entry adds a cloud upload, telemetry or an external text API.
+- Develop language features only for German and English. Do not add new features or cleanup rules for other languages.
 - Do not record review findings in this file. Name them in the final report and in the pull request description.
 
 ## Priority 1: Faults that break dictation, paste or local privacy
