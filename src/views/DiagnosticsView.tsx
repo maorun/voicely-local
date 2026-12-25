@@ -6,11 +6,14 @@ type DiagnosticsViewProps = { diagnostics: DiagnosticsState };
 export default function DiagnosticsView({ diagnostics }: DiagnosticsViewProps) {
   const {
     diagnosticLog,
+    exporting,
+    exportMessage,
     benchmarking,
     benchmarkMessage,
     benchmarkLineList,
     loadDiagnosticLog,
     clearDiagnosticLog,
+    exportDiagnostics,
     runBenchmark,
   } = diagnostics;
   return (
@@ -26,12 +29,16 @@ export default function DiagnosticsView({ diagnostics }: DiagnosticsViewProps) {
         <button className="refresh-microphones" onClick={loadDiagnosticLog}>
           Logs laden
         </button>
+        <button className="refresh-microphones" disabled={exporting} onClick={exportDiagnostics}>
+          Diagnose speichern
+        </button>
         <button className="clear-history" onClick={clearDiagnosticLog}>
           Logs löschen
         </button>
         <button className="refresh-microphones" disabled={benchmarking} onClick={runBenchmark}>
           Modellgeschwindigkeit messen
         </button>
+        {exportMessage && <p>{exportMessage}</p>}
         {benchmarkMessage && <p>{benchmarkMessage}</p>}
         {benchmarkLineList.length > 0 && (
           <ul className="benchmark-result">

@@ -470,6 +470,116 @@ fn append_diagnostic_log(app: &AppHandle, message: &str) {
 fn read_diagnostic_log(app: AppHandle) -> String { app.path().app_cache_dir().ok().and_then(|cache| fs::read_to_string(cache.join("diagnostics.log")).ok()).unwrap_or_else(|| "Noch keine lokalen Diagnoseeinträge.".into()) }
 #[tauri::command]
 fn log_diagnostic(app: AppHandle, message: String) { append_diagnostic_log(&app, &message); }
+fn is_path_boundary(c: char) -> bool {
+    c == '/' || c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']' | '}' | ',' | ';' | ':')
+}
+fn redact_exact_prefix(input: &str, prefix: &str) -> String {
+    let mut result = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find(prefix) {
+        result.push_str(&rest[..pos]);
+        let after = &rest[pos + prefix.len()..];
+        if after.chars().next().is_none_or(is_path_boundary) {
+            result.push('~');
+        } else {
+            result.push_str(prefix);
+        }
+        rest = after;
+    }
+    result.push_str(rest);
+    result
+}
+fn redact_user_prefix(input: &str, prefix: &str) -> String {
+    let mut result = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find(prefix) {
+        result.push_str(&rest[..pos]);
+        let after = &rest[pos + prefix.len()..];
+        let user_len = after.find(is_path_boundary).unwrap_or(after.len());
+        if user_len == 0 {
+            result.push_str(prefix);
+            rest = after;
+        } else {
+            result.push('~');
+            rest = &after[user_len..];
+        }
+    }
+    result.push_str(rest);
+    result
+}
+// Strips home-directory paths and `/Users/<name>/` or `/home/<name>/` segments so exported diagnostics omit local usernames.
+fn redact_diagnostic_paths(text: &str, home_dir: Option<&str>) -> String {
+    let mut out = text.to_string();
+    if let Some(home) = home_dir {
+        let trimmed = home.trim_end_matches('/');
+        if !trimmed.is_empty() {
+            out = redact_exact_prefix(&out, trimmed);
+        }
+    }
+    out = redact_user_prefix(&out, "/Users/");
+    redact_user_prefix(&out, "/home/")
+}
+// Combines non-sensitive environment metadata with the redacted diagnostic log. Never includes transcripts or home usernames.
+fn format_diagnostic_bundle(
+    app_version: &str,
+    active_whisper: &str,
+    active_text_model: Option<&str>,
+    readiness: &[(&str, bool)],
+    log_text: &str,
+    home_dir: Option<&str>,
+) -> String {
+    let mut out = format!(
+        "Voicely Local Diagnosepaket\nApp-Version: {app_version}\nArchitektur: {}\nAktives Whisper-Modell: {active_whisper}\nAktives Schreibmodell: {}\n\nSystemstatus:\n",
+        std::env::consts::ARCH,
+        active_text_model.unwrap_or("keines"),
+    );
+    for (label, ready) in readiness {
+        out.push_str(&format!("- {label}: {ready}\n"));
+    }
+    out.push_str("\nDiagnoseprotokoll (Pfade anonymisiert):\n");
+    out.push_str(&redact_diagnostic_paths(log_text, home_dir));
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+// Builds a redacted local diagnostic bundle and saves it to a user-selected `.txt` file via native dialog.
+// Returns false when the user cancels.
+#[tauri::command]
+async fn export_diagnostic_bundle(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let app_version = app.package_info().version.to_string();
+        let active_whisper = active_whisper_id(&app);
+        let active_text_model = active_model_id(&app);
+        let status = get_system_status(app.clone());
+        let readiness = [
+            ("whisper_ready", status.whisper_ready),
+            ("whisper_worker_ready", status.whisper_worker_ready),
+            ("llm_worker_ready", status.llm_worker_ready),
+            ("active_model_ready", status.active_model_ready),
+            ("accessibility_granted", status.accessibility_granted),
+        ];
+        let log_text = read_diagnostic_log(app.clone());
+        let home_dir = std::env::var("HOME").ok();
+        let content = format_diagnostic_bundle(
+            &app_version,
+            &active_whisper,
+            active_text_model.as_deref(),
+            &readiness,
+            &log_text,
+            home_dir.as_deref(),
+        );
+        let picked = app.dialog().file()
+            .set_file_name("voicely-diagnose.txt")
+            .add_filter("Text", &["txt"])
+            .blocking_save_file();
+        let Some(path) = picked else { return Ok(false) };
+        let target = history_export_target(path.into_path().map_err(|e| e.to_string())?, "txt");
+        write_export_atomically(&target, &content)?;
+        Ok(true)
+    }).await.map_err(|e| e.to_string())?
+}
 // Check the export format and the size. The format selects the file extension.
 fn history_export_extension(format: &str, content_len: usize) -> Result<&'static str, String> {
     if content_len > 10 * 1024 * 1024 { return Err("Der Export ist zu groß.".into()); }
@@ -1418,7 +1528,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_diagnostic_bundle, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, list_text_models, download_text_model, cancel_text_model_download, delete_text_model, discard_text_model_partial, discard_whisper_model_partial, select_text_model, list_whisper_models, download_whisper_model, select_whisper_model, delete_whisper_model, rewrite_local, cancel_local_rewrite, unload_text_model, set_text_model_idle_minutes, warm_up_text_model, benchmark_models, show_dictation_overlay, hide_dictation_overlay, execute_voice_command, frontmost_application_name, paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -2068,5 +2178,45 @@ mod tests {
         assert!(!position_within_monitors(100.0, 200.0, &[]));
         assert!(!position_within_monitors(f64::NAN, 200.0, &monitors));
         assert!(!position_within_monitors(100.0, f64::INFINITY, &monitors));
+    }
+
+    #[test]
+    fn redact_diagnostic_paths_strips_home_directory_and_user_paths() {
+        let log = "Failed to load /Users/alice/Library/Application Support/com.voicely.local/model.gguf\n\
+                   Fallback path: /Users/bob.smith/models/test.bin\n\
+                   Custom home: /Volumes/Work/carol/cache and /Volumes/Work/carol";
+        let redacted = redact_diagnostic_paths(log, Some("/Volumes/Work/carol/"));
+        assert!(!redacted.contains("alice"));
+        assert!(!redacted.contains("bob.smith"));
+        assert!(!redacted.contains("carol"));
+        assert!(redacted.contains("~/Library/Application Support/com.voicely.local/model.gguf"));
+        assert!(redacted.contains("~/models/test.bin"));
+        assert!(redacted.contains("~/cache and ~"));
+    }
+
+    #[test]
+    fn format_diagnostic_bundle_includes_version_readiness_and_redacted_log() {
+        let bundle = format_diagnostic_bundle(
+            "0.1.45",
+            "whisper-small",
+            Some("qwen3-1.7b"),
+            &[
+                ("whisper_ready", true),
+                ("llm_worker_ready", false),
+                ("accessibility_granted", true),
+            ],
+            "[2026-01-01 12:00:00]\nworker failed at /Users/marco/Library/Caches/com.voicely.local/diagnostics.log",
+            Some("/Users/marco"),
+        );
+        assert!(bundle.contains("App-Version: 0.1.45"));
+        assert!(bundle.contains(&format!("Architektur: {}", std::env::consts::ARCH)));
+        assert!(bundle.contains("Aktives Whisper-Modell: whisper-small"));
+        assert!(bundle.contains("Aktives Schreibmodell: qwen3-1.7b"));
+        assert!(bundle.contains("- whisper_ready: true"));
+        assert!(bundle.contains("- llm_worker_ready: false"));
+        assert!(bundle.contains("- accessibility_granted: true"));
+        assert!(bundle.contains("~/Library/Caches/com.voicely.local/diagnostics.log"));
+        assert!(!bundle.contains("/Users/marco"));
+        assert!(!bundle.contains("marco"));
     }
 }
