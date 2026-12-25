@@ -197,6 +197,8 @@ export default function App() {
         rewriting={rewriting}
         modelWarming={modelManager.modelWarming}
         shortcut={shortcutSettings.shortcut}
+        raw={raw}
+        setRaw={setRaw}
         text={text}
         setText={setText}
         setSelection={dictation.setSelection}

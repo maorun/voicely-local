@@ -38,15 +38,6 @@ No open entry.
 
 ## Priority 3
 
-### Show the raw transcript below the editor on request
-
-- **Rank:** Feature model. Total 24/40 (dictation 5, privacy 8, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** ui, text-cleanup.
-- **Location:** `src/views/WorkspaceView.tsx`, `src/views/SettingsView.tsx`, `src/App.tsx`.
-- **Problem:** The raw Whisper transcript is stored in state and history, but the user cannot compare it directly next to the polished editor text to see why cleanup changed a word or removed a phrase.
-- **Goal:** Add a compact toggle "Roh-Transkript anzeigen" in the editor card that reveals the read-only raw transcript of the current dictation directly below the editor, without storing extra data.
-- **Acceptance test:** When a dictation completes or opens from history, enabling the toggle shows `raw`; when `raw` is empty, the toggle is hidden.
-
 ### Add window keyboard shortcuts for copy, paste and undo
 
 - **Rank:** Feature model. Total 24/40 (dictation 5, privacy 8, harmony 6, safety 5). Effort S. Estimate.

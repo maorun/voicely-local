@@ -27,16 +27,19 @@ describe("formatEditorCounts", () => {
 
 function EditorHarness({
   initialText,
+  initialRaw = "",
   initialUndo = null,
   busy = false,
   onSelection,
 }: {
   initialText: string;
+  initialRaw?: string;
   initialUndo?: RewriteUndo | null;
   busy?: boolean;
   onSelection: (selection: TextSelection | null) => void;
 }) {
   const [text, setTextState] = useState(initialText);
+  const [raw, setRaw] = useState(initialRaw);
   const [undo, setUndo] = useState<RewriteUndo | null>(initialUndo);
 
   function setText(value: string) {
@@ -55,6 +58,8 @@ function EditorHarness({
       rewriting={false}
       modelWarming={false}
       shortcut={false}
+      raw={raw}
+      setRaw={setRaw}
       text={text}
       setText={setText}
       setSelection={onSelection}
@@ -112,5 +117,73 @@ describe("WorkspaceView editor footer", () => {
     render(<EditorHarness initialText="Hallo Welt" busy={true} onSelection={() => undefined} />);
     const clearButton = screen.getByRole("button", { name: "Leeren" }) as HTMLButtonElement;
     expect(clearButton.disabled).toBe(true);
+  });
+});
+
+describe("WorkspaceView raw transcript toggle", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("hides the toggle when raw is empty or whitespace-only", () => {
+    render(<EditorHarness initialText="Hallo Welt" initialRaw="" onSelection={() => undefined} />);
+    expect(screen.queryByRole("button", { name: /Roh-Transkript/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Roh-Transkript" })).toBeNull();
+
+    cleanup();
+
+    render(
+      <EditorHarness
+        initialText="Hallo Welt"
+        initialRaw={"   \n  "}
+        onSelection={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Roh-Transkript/ })).toBeNull();
+  });
+
+  it("toggles the read-only raw transcript below the editor when raw is non-empty", () => {
+    render(
+      <EditorHarness
+        initialText="Hallo Welt."
+        initialRaw="ähm hallo welt"
+        onSelection={() => undefined}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Roh-Transkript anzeigen" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Roh-Transkript" })).toBeNull();
+
+    fireEvent.click(toggle);
+
+    expect(toggle.textContent).toBe("Roh-Transkript ausblenden");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const region = screen.getByRole("region", { name: "Roh-Transkript" });
+    expect(region.textContent).toContain("ähm hallo welt");
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+
+    fireEvent.click(toggle);
+
+    expect(toggle.textContent).toBe("Roh-Transkript anzeigen");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Roh-Transkript" })).toBeNull();
+  });
+
+  it("clears and hides the raw transcript when clicking Leeren", () => {
+    render(
+      <EditorHarness
+        initialText="Hallo Welt."
+        initialRaw="ähm hallo welt"
+        onSelection={() => undefined}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Roh-Transkript anzeigen" }));
+    expect(screen.getByRole("region", { name: "Roh-Transkript" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Leeren" }));
+    expect(screen.queryByRole("button", { name: /Roh-Transkript/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Roh-Transkript" })).toBeNull();
   });
 });

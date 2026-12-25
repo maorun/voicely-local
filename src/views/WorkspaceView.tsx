@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { TextSelection } from "../insertAtCursor";
 import type { RewriteAction } from "../hooks/useDictation";
 import type { Settings, TranslationLanguage } from "../settings";
@@ -13,6 +14,8 @@ type WorkspaceViewProps = {
   rewriting: boolean;
   modelWarming: boolean;
   shortcut: boolean;
+  raw: string;
+  setRaw: (raw: string) => void;
   text: string;
   setText: (text: string) => void;
   setSelection: (selection: TextSelection | null) => void;
@@ -46,6 +49,8 @@ export default function WorkspaceView({
   rewriting,
   modelWarming,
   shortcut,
+  raw,
+  setRaw,
   text,
   setText,
   setSelection,
@@ -59,9 +64,14 @@ export default function WorkspaceView({
   autoPaste,
   copy,
 }: WorkspaceViewProps) {
+  const [showRaw, setShowRaw] = useState(false);
+  const hasRaw = raw.trim().length > 0;
+
   function clearEditor() {
     setText("");
+    setRaw("");
     setSelection(null);
+    setShowRaw(false);
   }
 
   return (
@@ -148,6 +158,30 @@ export default function WorkspaceView({
           }}
           placeholder="Dein aufbereiteter Text erscheint hier …"
         />
+        {hasRaw && (
+          <div className="raw-transcript-section">
+            <button
+              type="button"
+              className="raw-transcript-toggle"
+              aria-expanded={showRaw}
+              aria-controls="editor-raw-transcript"
+              onClick={() => setShowRaw((current) => !current)}
+            >
+              {showRaw ? "Roh-Transkript ausblenden" : "Roh-Transkript anzeigen"}
+            </button>
+            {showRaw && (
+              <div
+                id="editor-raw-transcript"
+                className="raw-transcript-panel"
+                role="region"
+                aria-label="Roh-Transkript"
+              >
+                <p className="label">ROH-TRANSKRIPT</p>
+                <p className="raw raw-transcript-text">{raw}</p>
+              </div>
+            )}
+          </div>
+        )}
         <div className="rewrite-actions">
           <button onClick={() => rewrite("shorten")} disabled={!text || busy}>
             Kürzen
