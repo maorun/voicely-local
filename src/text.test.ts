@@ -130,6 +130,19 @@ describe("polishTranscript", () => {
     );
   });
 
+  it("converts spoken English numbers at standard and strong levels but not light", () => {
+    expect(polishTranscript("twenty three dollars", "neutral", "standard", "", "en")).toBe(
+      "23 dollars.",
+    );
+    expect(polishTranscript("two hundred fifty", "neutral", "strong", "", "en")).toBe("250.");
+    expect(polishTranscript("I have two questions", "neutral", "standard", "", "en")).toBe(
+      "I have two questions.",
+    );
+    expect(polishTranscript("twenty three dollars", "neutral", "light", "", "en")).toBe(
+      "Twenty three dollars.",
+    );
+  });
+
   it("applies English tone transformations", () => {
     expect(polishTranscript("hi there", "professional", "light", "", "en")).toBe(
       "Dear Sir or Madam, there.",
