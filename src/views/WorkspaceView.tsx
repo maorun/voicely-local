@@ -27,6 +27,14 @@ type WorkspaceViewProps = {
   copy: () => void;
 };
 
+/** Formats the editor footer summary with word and character counts, or an empty-state label. */
+export function formatEditorCounts(text: string): string {
+  if (!text) return "Keine Aufnahme";
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const wordLabel = words === 1 ? "1 Wort" : `${words} Wörter`;
+  return `${wordLabel} · ${text.length} Zeichen`;
+}
+
 /** Shows the recorder card and the editor card with the rewrite actions. */
 export default function WorkspaceView({
   settings,
@@ -51,6 +59,11 @@ export default function WorkspaceView({
   autoPaste,
   copy,
 }: WorkspaceViewProps) {
+  function clearEditor() {
+    setText("");
+    setSelection(null);
+  }
+
   return (
     <section className="workspace">
       <div className="recorder card">
@@ -179,8 +192,11 @@ export default function WorkspaceView({
           )}
         </div>
         <footer>
-          <span>{text ? `${text.trim().split(/\s+/).length} Wörter` : "Keine Aufnahme"}</span>
+          <span>{formatEditorCounts(text)}</span>
           <span className="output-actions">
+            <button className="clear" onClick={clearEditor} disabled={!text || busy}>
+              Leeren
+            </button>
             <button className="paste" onClick={autoPaste} disabled={!text || busy}>
               In aktive App einfügen
             </button>
