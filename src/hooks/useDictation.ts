@@ -37,7 +37,7 @@ import { disposeWhenUnmounted } from "../events";
 import type { DictationEntry } from "../history";
 import { applyDictation, editorHoldsOnlyDictation, type TextSelection } from "../insertAtCursor";
 import { pasteTargetLabel, resolvePasteTarget } from "../pasteTarget";
-import type { Settings } from "../settings";
+import { sanitizeOverlayPosition, type OverlayPosition, type Settings } from "../settings";
 import { rewriteActionArgs, type UserAction } from "../userActions";
 import {
   nextRewriteUndo,
@@ -97,6 +97,7 @@ type UseDictationOptions = {
   addHistoryItem: (entry: DictationEntry) => void;
   retainCorrection: (current: string) => void;
   setCorrectionBaseline: (baseline: CorrectionBaseline | null) => void;
+  onOverlayMoved?: (position: OverlayPosition) => void;
 };
 
 /** Owns recording, local transcription, rewrite, paste and the shared cancel path of one dictation. */
@@ -111,6 +112,7 @@ export function useDictation({
   addHistoryItem,
   retainCorrection,
   setCorrectionBaseline,
+  onOverlayMoved,
 }: UseDictationOptions) {
   const [raw, setRaw] = useState("");
   const [text, setTextState] = useState("");
@@ -412,8 +414,18 @@ export function useDictation({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  const onOverlayMovedRef = useRef(onOverlayMoved);
+  onOverlayMovedRef.current = onOverlayMoved;
   useEffect(() => {
     return disposeWhenUnmounted(listen("dictation-cancel", () => cancelRef.current()));
+  }, []);
+  useEffect(() => {
+    return disposeWhenUnmounted(
+      listen<OverlayPosition>("dictation-overlay-moved", (event) => {
+        const position = sanitizeOverlayPosition(event.payload);
+        if (position) onOverlayMovedRef.current?.(position);
+      }),
+    );
   }, []);
   const handleAudioLevel = useCallback(
     (level: number) => {
@@ -517,7 +529,10 @@ export function useDictation({
           void stopLatestRef.current();
         });
       }
-      void invoke("show_dictation_overlay").catch(() => undefined);
+      void invoke("show_dictation_overlay", {
+        placement: settings.overlayPlacement,
+        savedPosition: settings.overlayPosition,
+      }).catch(() => undefined);
       setStatus("Aufnahme läuft — sprich jetzt");
     } catch {
       if (preRoll && !stopRef.current) void preRoll.close();
@@ -539,6 +554,8 @@ export function useDictation({
     settings.appProfiles,
     settings.maxRecordingMinutes,
     settings.recordingMode,
+    settings.overlayPlacement,
+    settings.overlayPosition,
     playCue,
     stop,
   ]);

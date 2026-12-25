@@ -141,6 +141,40 @@ describe("loadSettings", () => {
     ).toEqual([]);
   });
 
+  it("defaults overlay placement and sanitizes invalid placement and position", () => {
+    expect(DEFAULT_SETTINGS.overlayPlacement).toBe("activeWindow");
+    expect(DEFAULT_SETTINGS.overlayPosition).toBeNull();
+
+    const valid = loadSettings(
+      fakeStorage({
+        [SETTINGS_KEY]: JSON.stringify({
+          overlayPlacement: "rememberPosition",
+          overlayPosition: { x: 420, y: 680 },
+        }),
+      }),
+    );
+    expect(valid.overlayPlacement).toBe("rememberPosition");
+    expect(valid.overlayPosition).toEqual({ x: 420, y: 680 });
+
+    const invalid = loadSettings(
+      fakeStorage({
+        [SETTINGS_KEY]: JSON.stringify({
+          overlayPlacement: "floating",
+          overlayPosition: { x: "bad", y: 10 },
+        }),
+      }),
+    );
+    expect(invalid.overlayPlacement).toBe("activeWindow");
+    expect(invalid.overlayPosition).toBeNull();
+
+    const nonObject = loadSettings(
+      fakeStorage({
+        [SETTINGS_KEY]: JSON.stringify({ overlayPosition: [10, 20] }),
+      }),
+    );
+    expect(nonObject.overlayPosition).toBeNull();
+  });
+
   it("keeps an unknown stored field and the known fields", () => {
     const storage = fakeStorage({
       [SETTINGS_KEY]: JSON.stringify({ language: "en", futureFlag: 42 }),

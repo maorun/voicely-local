@@ -1,4 +1,5 @@
 import { emit, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import {
   DICTATION_PHASE_EVENT,
@@ -23,6 +24,7 @@ export default function DictationOverlay() {
   const [profileLabel, setProfileLabel] = useState<string | undefined>(undefined);
   const startedAtRef = useRef(Date.now());
   const phaseRef = useRef<DictationPhase>("idle");
+  const userDraggedRef = useRef(false);
   // Set from the `listening` phase event; the overlay is a separate window and never reads settings itself.
   const maxRecordingSecondsRef = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -49,12 +51,14 @@ export default function DictationOverlay() {
         if (next === "listening") {
           if (phaseRef.current !== "listening") {
             startedAtRef.current = Date.now();
+            userDraggedRef.current = false;
             setElapsedMs(0);
             setLimitWarning(false);
           }
           maxRecordingSecondsRef.current = event.payload?.maxRecordingSeconds;
           setProfileLabel(event.payload?.profileLabel);
         } else {
+          if (next === "idle") userDraggedRef.current = false;
           setProfileLabel(undefined);
         }
         phaseRef.current = next;
@@ -70,6 +74,35 @@ export default function DictationOverlay() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  // Save logical coordinates after a user drag so "rememberPosition" can restore the overlay next time.
+  useEffect(() => {
+    let timer: number | undefined;
+    const currentWindow = getCurrentWindow();
+    const unlisten = disposeWhenUnmounted(
+      currentWindow.onMoved((event) => {
+        if (!userDraggedRef.current || phaseRef.current === "idle") return;
+        const { x, y } = event.payload;
+        if (timer !== undefined) window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          void currentWindow
+            .scaleFactor()
+            .then((scale) => {
+              if (!Number.isFinite(scale) || scale <= 0) return;
+              void emit("dictation-overlay-moved", {
+                x: Math.round(x / scale),
+                y: Math.round(y / scale),
+              });
+            })
+            .catch(() => undefined);
+        }, 150);
+      }),
+    );
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      unlisten();
+    };
   }, []);
   useEffect(() => {
     // Tick only while listening; the timer restarts with every new listening phase.
@@ -88,6 +121,9 @@ export default function DictationOverlay() {
       <button
         className="drag-handle"
         data-tauri-drag-region
+        onMouseDownCapture={() => {
+          userDraggedRef.current = true;
+        }}
         aria-label="Diktat-Leiste verschieben"
         title="Leiste verschieben"
       >

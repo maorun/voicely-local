@@ -15,6 +15,7 @@ import type { useVoiceCommands } from "../hooks/useVoiceCommands";
 import {
   MAX_RECORDING_MINUTES_OPTIONS,
   type MaxRecordingMinutes,
+  type OverlayPlacement,
   type RecordingMode,
   type Settings,
   type SilenceSeconds,
@@ -344,6 +345,20 @@ export default function SettingsView({
           <span>
             Gilt nur für den Toggle-Modus. Stoppt und transkribiert eine vergessene Aufnahme
             automatisch. Die Leiste warnt 30 Sekunden vorher.
+          </span>
+        </label>
+        <label className="shortcut-setting">
+          Diktat-Leiste platzieren
+          <select
+            value={settings.overlayPlacement}
+            onChange={(event) => update("overlayPlacement", event.target.value as OverlayPlacement)}
+          >
+            <option value="activeWindow">Am aktiven Fenster</option>
+            <option value="rememberPosition">Letzte Position merken</option>
+          </select>
+          <span>
+            Bei „Letzte Position merken“ bleibt die verschobene Position der Diktat-Leiste für das
+            nächste Diktat erhalten, solange der Monitor verbunden ist.
           </span>
         </label>
         <label className="shortcut-setting">

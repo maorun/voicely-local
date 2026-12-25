@@ -95,6 +95,7 @@ export default function App() {
     addHistoryItem: history.addEntry,
     retainCorrection: memory.retainCorrection,
     setCorrectionBaseline: memory.setCorrectionBaseline,
+    onOverlayMoved: (position) => update("overlayPosition", position),
   });
   const { raw, setRaw, text, setText, recording, busy, rewriting } = dictation;
   const commands = useVoiceCommands({
