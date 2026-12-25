@@ -30,13 +30,21 @@ function EditorHarness({
   initialRaw = "",
   initialUndo = null,
   busy = false,
+  rewriting = false,
   onSelection,
+  onAutoPaste = () => undefined,
+  onCopy = () => undefined,
+  onUndoRewrite = () => undefined,
 }: {
   initialText: string;
   initialRaw?: string;
   initialUndo?: RewriteUndo | null;
   busy?: boolean;
+  rewriting?: boolean;
   onSelection: (selection: TextSelection | null) => void;
+  onAutoPaste?: () => void;
+  onCopy?: () => void;
+  onUndoRewrite?: () => void;
 }) {
   const [text, setTextState] = useState(initialText);
   const [raw, setRaw] = useState(initialRaw);
@@ -55,7 +63,7 @@ function EditorHarness({
       status="Bereit"
       recording={false}
       busy={busy}
-      rewriting={false}
+      rewriting={rewriting}
       modelWarming={false}
       shortcut={false}
       raw={raw}
@@ -69,9 +77,9 @@ function EditorHarness({
       rewrite={() => undefined}
       cancelRewrite={() => undefined}
       canUndoRewrite={undoVisible(undo, text)}
-      undoRewrite={() => undefined}
-      autoPaste={() => undefined}
-      copy={() => undefined}
+      undoRewrite={onUndoRewrite}
+      autoPaste={onAutoPaste}
+      copy={onCopy}
     />
   );
 }
@@ -185,5 +193,108 @@ describe("WorkspaceView raw transcript toggle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leeren" }));
     expect(screen.queryByRole("button", { name: /Roh-Transkript/ })).toBeNull();
     expect(screen.queryByRole("region", { name: "Roh-Transkript" })).toBeNull();
+  });
+});
+
+describe("WorkspaceView window keyboard shortcuts", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("shows shortcut hints in button tooltips and triggers paste, copy, and undo", () => {
+    const onAutoPaste = vi.fn();
+    const onCopy = vi.fn();
+    const onUndoRewrite = vi.fn();
+    render(
+      <EditorHarness
+        initialText="Hallo Welt"
+        initialUndo={{ before: "Hallo", after: "Hallo Welt" }}
+        onSelection={() => undefined}
+        onAutoPaste={onAutoPaste}
+        onCopy={onCopy}
+        onUndoRewrite={onUndoRewrite}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "In aktive App einfügen" }).getAttribute("title"),
+    ).toContain("⌘↩");
+    expect(screen.getByRole("button", { name: "Kopieren ↗" }).getAttribute("title")).toContain(
+      "⇧⌘C",
+    );
+    expect(screen.getByRole("button", { name: "Rückgängig" }).getAttribute("title")).toContain(
+      "⇧⌘Z",
+    );
+
+    const pasteEvent = new KeyboardEvent("keydown", {
+      key: "Enter",
+      metaKey: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(pasteEvent);
+    expect(onAutoPaste).toHaveBeenCalledTimes(1);
+    expect(pasteEvent.defaultPrevented).toBe(true);
+
+    const copyEvent = new KeyboardEvent("keydown", {
+      key: "C",
+      metaKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(copyEvent);
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(copyEvent.defaultPrevented).toBe(true);
+
+    const undoEvent = new KeyboardEvent("keydown", {
+      key: "Z",
+      metaKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(undoEvent);
+    expect(onUndoRewrite).toHaveBeenCalledTimes(1);
+    expect(undoEvent.defaultPrevented).toBe(true);
+  });
+
+  it("ignores shortcuts when empty, busy, or undo is unavailable", () => {
+    const onAutoPaste = vi.fn();
+    const onCopy = vi.fn();
+    const onUndoRewrite = vi.fn();
+    render(
+      <EditorHarness
+        initialText=""
+        onSelection={() => undefined}
+        onAutoPaste={onAutoPaste}
+        onCopy={onCopy}
+        onUndoRewrite={onUndoRewrite}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(window, { key: "c", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+    expect(onAutoPaste).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
+    expect(onUndoRewrite).not.toHaveBeenCalled();
+
+    cleanup();
+
+    render(
+      <EditorHarness
+        initialText="Hallo Welt"
+        initialUndo={{ before: "Hallo", after: "Hallo Welt" }}
+        busy={true}
+        rewriting={true}
+        onSelection={() => undefined}
+        onAutoPaste={onAutoPaste}
+        onCopy={onCopy}
+        onUndoRewrite={onUndoRewrite}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+    expect(onAutoPaste).not.toHaveBeenCalled();
+    expect(onUndoRewrite).not.toHaveBeenCalled();
   });
 });

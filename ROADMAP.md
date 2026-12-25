@@ -38,15 +38,6 @@ No open entry.
 
 ## Priority 3
 
-### Add window keyboard shortcuts for copy, paste and undo
-
-- **Rank:** Feature model. Total 24/40 (dictation 5, privacy 8, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** ui, shortcuts.
-- **Location:** `src/views/WorkspaceView.tsx`, `src/hooks/useDictation.ts`, `src/rewriteUndo.ts`.
-- **Problem:** Triggering "In aktive App einfügen", "Kopieren" or "Rückgängig" inside the main window requires a mouse click.
-- **Goal:** Add window-scoped keyboard shortcuts (`Command+Return` to paste into the active app, `Command+Shift+C` to copy, and `Command+Shift+Z` to undo the last rewrite) and show the hints in button tooltips.
-- **Acceptance test:** Unit tests for the key matcher map each combination to its action and ignore events when the editor is empty or busy.
-
 ### Split src-tauri/src/lib.rs into focused Rust modules
 
 - **Rank:** Feature model. Total 22/40 (dictation 1, privacy 8, harmony 8, safety 5). Effort M. Estimate.
