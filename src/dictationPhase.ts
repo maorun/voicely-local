@@ -1,3 +1,5 @@
+import type { AppProfile } from "./appProfiles";
+
 /**
  * Shared dictation phase contract between the main window and the floating overlay.
  *
@@ -11,8 +13,13 @@ export type DictationPhase = "idle" | "listening" | "processing";
 /**
  * `maxRecordingSeconds` travels with the `listening` phase so the overlay can show the maximum-length
  * warning without reading settings itself: the overlay is a separate window.
+ * `profileLabel` carries only the matched app name and language code (e.g. `"Mail · DE"`), never dictated text.
  */
-export type DictationPhaseEvent = { phase: DictationPhase; maxRecordingSeconds?: number };
+export type DictationPhaseEvent = {
+  phase: DictationPhase;
+  maxRecordingSeconds?: number;
+  profileLabel?: string;
+};
 
 /** The overlay shows the maximum-length warning this long before the recording stops itself. */
 export const RECORDING_LIMIT_WARNING_MS = 30_000;
@@ -24,6 +31,7 @@ export type OverlayView = {
   showLevelMeter: boolean;
   showSpinner: boolean;
   showCancel: boolean;
+  profileBadge?: string;
 };
 
 const views: Record<DictationPhase, OverlayView> = {
@@ -54,9 +62,23 @@ const views: Record<DictationPhase, OverlayView> = {
   },
 };
 
-/** Returns the overlay presentation for a phase. */
-export function overlayView(phase: DictationPhase): OverlayView {
-  return views[phase];
+/**
+ * Formats the compact overlay badge for a matched app profile (app name and language code, e.g. `"Mail · DE"`).
+ * Returns `undefined` when no profile matched, so the overlay stays unchanged.
+ */
+export function formatProfileLabel(profile: AppProfile | null | undefined): string | undefined {
+  if (!profile) return undefined;
+  const app = profile.app.trim();
+  if (!app) return undefined;
+  const lang = profile.language.trim().toUpperCase();
+  return lang ? `${app} · ${lang}` : app;
+}
+
+/** Returns the overlay presentation for a phase, including the profile badge only while listening. */
+export function overlayView(phase: DictationPhase, profileLabel?: string): OverlayView {
+  const base = views[phase];
+  const badge = phase === "listening" ? profileLabel?.trim() : undefined;
+  return badge ? { ...base, profileBadge: badge } : base;
 }
 
 /** Validates an incoming event payload before it changes the overlay state. */

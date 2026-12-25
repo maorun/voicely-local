@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatElapsed,
+  formatProfileLabel,
   isDictationPhase,
   overlayView,
   recordingLimitWarningActive,
@@ -61,5 +62,47 @@ describe("recordingLimitWarningActive", () => {
     expect(recordingLimitWarningActive(1_000_000, undefined)).toBe(false);
     expect(recordingLimitWarningActive(1_000_000, 0)).toBe(false);
     expect(recordingLimitWarningActive(1_000_000, -5)).toBe(false);
+  });
+});
+
+describe("active app profile overlay badge", () => {
+  it("formats a matched profile with app name and uppercase language code", () => {
+    expect(
+      formatProfileLabel({
+        app: "Mail",
+        tone: "professional",
+        processing: "standard",
+        language: "de",
+      }),
+    ).toBe("Mail · DE");
+    expect(
+      formatProfileLabel({
+        app: "  Slack  ",
+        tone: "casual",
+        processing: "light",
+        language: "auto",
+      }),
+    ).toBe("Slack · AUTO");
+  });
+
+  it("returns undefined when no profile matched or the app name is blank", () => {
+    expect(formatProfileLabel(null)).toBeUndefined();
+    expect(formatProfileLabel(undefined)).toBeUndefined();
+    expect(
+      formatProfileLabel({
+        app: "   ",
+        tone: "neutral",
+        processing: "standard",
+        language: "en",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("shows the profile badge only while listening and leaves the overlay unchanged otherwise", () => {
+    expect(overlayView("listening", "Mail · DE").profileBadge).toBe("Mail · DE");
+    expect(overlayView("listening").profileBadge).toBeUndefined();
+    expect(overlayView("listening", "   ").profileBadge).toBeUndefined();
+    expect(overlayView("processing", "Mail · DE").profileBadge).toBeUndefined();
+    expect(overlayView("idle", "Mail · DE").profileBadge).toBeUndefined();
   });
 });

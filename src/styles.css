@@ -1370,6 +1370,18 @@ legend {
   color: var(--text-body);
   font-variant-numeric: tabular-nums;
 }
+.overlay-profile-badge {
+  max-width: 150px;
+  padding: 3px 7px;
+  border: 1px solid var(--accent-border-soft);
+  border-radius: 999px;
+  background: var(--accent-surface);
+  color: var(--accent-text);
+  font: 600 10px "DM Mono";
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .vocabulary-add {
   display: flex;
   gap: 8px;
