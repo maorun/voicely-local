@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Add a stop button to the dictation overlay in toggle mode
-
-- **Rank:** Feature model. Total 31/40 (dictation 8, privacy 9, harmony 8, safety 6). Effort S. Estimate.
-- **Area:** feature, overlay, ui.
-- **Location:** `src/DictationOverlay.tsx`, `src/dictationPhase.ts`, `src/hooks/useDictation.ts`, `src/dictationPhase.test.ts`.
-- **Problem:** The dictation overlay shows only a cancel button ("Abbrechen · Esc"). In toggle mode, a user who wants to stop and transcribe with the mouse must press the global shortcut or open the main window.
-- **Goal:** Add a "Fertig" button to the overlay while `phase === "listening"` in toggle mode that emits `dictation-stop` and triggers `stop()` to transcribe the recording.
-- **Acceptance test:** Unit tests in `src/dictationPhase.test.ts` show the stop button only during `listening` in toggle mode and hide it in push-to-talk or processing phases.
-
 ### Paste any history entry directly into the active app
 
 - **Rank:** Feature model. Total 30/40 (dictation 8, privacy 8, harmony 8, safety 6). Effort S. Estimate.

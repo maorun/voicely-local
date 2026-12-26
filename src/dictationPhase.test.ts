@@ -106,3 +106,24 @@ describe("active app profile overlay badge", () => {
     expect(overlayView("idle", "Mail · DE").profileBadge).toBeUndefined();
   });
 });
+
+describe("overlay stop button", () => {
+  it("shows the stop button only during listening in toggle mode", () => {
+    const toggleListening = overlayView("listening", undefined, "toggle");
+    expect(toggleListening.showStop).toBe(true);
+
+    const toggleWithProfile = overlayView("listening", "Mail · DE", "toggle");
+    expect(toggleWithProfile.showStop).toBe(true);
+    expect(toggleWithProfile.profileBadge).toBe("Mail · DE");
+  });
+
+  it("hides the stop button in push-to-talk mode or without a recording mode", () => {
+    expect(overlayView("listening", undefined, "pushToTalk").showStop).toBe(false);
+    expect(overlayView("listening").showStop).toBe(false);
+  });
+
+  it("hides the stop button outside the listening phase", () => {
+    expect(overlayView("processing", undefined, "toggle").showStop).toBe(false);
+    expect(overlayView("idle", undefined, "toggle").showStop).toBe(false);
+  });
+});

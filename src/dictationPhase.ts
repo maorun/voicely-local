@@ -1,4 +1,5 @@
 import type { AppProfile } from "./appProfiles";
+import type { RecordingMode } from "./settings";
 
 /**
  * Shared dictation phase contract between the main window and the floating overlay.
@@ -14,11 +15,13 @@ export type DictationPhase = "idle" | "listening" | "processing";
  * `maxRecordingSeconds` travels with the `listening` phase so the overlay can show the maximum-length
  * warning without reading settings itself: the overlay is a separate window.
  * `profileLabel` carries only the matched app name and language code (e.g. `"Mail · DE"`), never dictated text.
+ * `recordingMode` lets the overlay show the stop button only during toggle recordings.
  */
 export type DictationPhaseEvent = {
   phase: DictationPhase;
   maxRecordingSeconds?: number;
   profileLabel?: string;
+  recordingMode?: RecordingMode;
 };
 
 /** The overlay shows the maximum-length warning this long before the recording stops itself. */
@@ -30,6 +33,7 @@ export type OverlayView = {
   hint: string;
   showLevelMeter: boolean;
   showSpinner: boolean;
+  showStop: boolean;
   showCancel: boolean;
   profileBadge?: string;
 };
@@ -42,6 +46,7 @@ const views: Record<DictationPhase, OverlayView> = {
     hint: "⌘/Ctrl + ⇧ + Leertaste\nzum Stoppen",
     showLevelMeter: true,
     showSpinner: false,
+    showStop: false,
     showCancel: true,
   },
   listening: {
@@ -50,6 +55,7 @@ const views: Record<DictationPhase, OverlayView> = {
     hint: "⌘/Ctrl + ⇧ + Leertaste\nzum Stoppen",
     showLevelMeter: true,
     showSpinner: false,
+    showStop: false,
     showCancel: true,
   },
   processing: {
@@ -58,6 +64,7 @@ const views: Record<DictationPhase, OverlayView> = {
     hint: "Transkription läuft lokal",
     showLevelMeter: false,
     showSpinner: true,
+    showStop: false,
     showCancel: true,
   },
 };
@@ -74,11 +81,17 @@ export function formatProfileLabel(profile: AppProfile | null | undefined): stri
   return lang ? `${app} · ${lang}` : app;
 }
 
-/** Returns the overlay presentation for a phase, including the profile badge only while listening. */
-export function overlayView(phase: DictationPhase, profileLabel?: string): OverlayView {
+/** Returns the overlay presentation for a phase, including the profile badge and toggle stop button only while listening. */
+export function overlayView(
+  phase: DictationPhase,
+  profileLabel?: string,
+  recordingMode?: RecordingMode,
+): OverlayView {
   const base = views[phase];
   const badge = phase === "listening" ? profileLabel?.trim() : undefined;
-  return badge ? { ...base, profileBadge: badge } : base;
+  const showStop = phase === "listening" && recordingMode === "toggle";
+  if (!badge && !showStop) return base;
+  return { ...base, ...(badge ? { profileBadge: badge } : {}), showStop };
 }
 
 /** Validates an incoming event payload before it changes the overlay state. */

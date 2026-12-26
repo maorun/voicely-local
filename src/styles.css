@@ -1255,6 +1255,19 @@ body.overlay-body {
     animation: none;
   }
 }
+.stop-dictation {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-radius: 5px;
+  padding: 7px 10px;
+  font: 600 10px "DM Mono";
+  cursor: pointer;
+}
+.stop-dictation:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-hover);
+}
 .cancel-dictation {
   border: 1px solid var(--danger-border);
   background: var(--danger-bg);

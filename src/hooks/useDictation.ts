@@ -37,7 +37,12 @@ import { disposeWhenUnmounted } from "../events";
 import type { DictationEntry } from "../history";
 import { applyDictation, editorHoldsOnlyDictation, type TextSelection } from "../insertAtCursor";
 import { pasteTargetLabel, resolvePasteTarget } from "../pasteTarget";
-import { sanitizeOverlayPosition, type OverlayPosition, type Settings } from "../settings";
+import {
+  sanitizeOverlayPosition,
+  type OverlayPosition,
+  type RecordingMode,
+  type Settings,
+} from "../settings";
 import { rewriteActionArgs, type UserAction } from "../userActions";
 import {
   nextRewriteUndo,
@@ -54,11 +59,13 @@ function emitDictationPhase(
   phase: DictationPhase,
   maxRecordingSeconds?: number,
   profileLabel?: string,
+  recordingMode?: RecordingMode,
 ) {
   const payload: DictationPhaseEvent = {
     phase,
     maxRecordingSeconds,
     ...(profileLabel ? { profileLabel } : {}),
+    ...(recordingMode ? { recordingMode } : {}),
   };
   void emit(DICTATION_PHASE_EVENT, payload);
 }
@@ -506,6 +513,9 @@ export function useDictation({
     return disposeWhenUnmounted(listen("dictation-cancel", () => cancelRef.current()));
   }, []);
   useEffect(() => {
+    return disposeWhenUnmounted(listen("dictation-stop", () => void stopLatestRef.current()));
+  }, []);
+  useEffect(() => {
     return disposeWhenUnmounted(
       listen<OverlayPosition>("dictation-overlay-moved", (event) => {
         const position = sanitizeOverlayPosition(event.payload);
@@ -591,7 +601,7 @@ export function useDictation({
       const maxRecordingSeconds =
         settings.recordingMode === "toggle" ? settings.maxRecordingMinutes * 60 : undefined;
       const profilePromise = sessionProfileRef.current;
-      emitDictationPhase("listening", maxRecordingSeconds);
+      emitDictationPhase("listening", maxRecordingSeconds, undefined, settings.recordingMode);
       void profilePromise?.then((profile) => {
         const profileLabel = formatProfileLabel(profile);
         if (
@@ -600,7 +610,12 @@ export function useDictation({
           sessionProfileRef.current === profilePromise &&
           stopRef.current
         ) {
-          emitDictationPhase("listening", maxRecordingSeconds, profileLabel);
+          emitDictationPhase(
+            "listening",
+            maxRecordingSeconds,
+            profileLabel,
+            settings.recordingMode,
+          );
         }
       });
       if (maxRecordingSeconds !== undefined) {
