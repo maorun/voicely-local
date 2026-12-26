@@ -2,6 +2,7 @@ import type { ProcessingLevel, Tone } from "./text";
 
 /** One local rule: when `app` is frontmost at the dictation start, its tone, level and language replace the defaults. */
 export type AutoPasteMode = "default" | "on" | "off";
+export type ProfileRewriteAction = "none" | "shorten" | "professional" | "email" | "bullets";
 export type AppProfile = {
   app: string;
   tone: Tone;
@@ -9,6 +10,8 @@ export type AppProfile = {
   language: string;
   /** Optional. A profile from an older version has no value, which means "default". */
   autoPaste?: AutoPasteMode;
+  /** Optional. A profile from an older version has no value, which means "none". */
+  defaultRewriteAction?: ProfileRewriteAction;
 };
 export type ProfileSettings = {
   tone: Tone;
@@ -16,9 +19,18 @@ export type ProfileSettings = {
   language: string;
   /** The effective automatic-paste switch. A profile with "default" keeps this value. */
   autoPaste?: boolean;
+  /** Optional automatic rewrite action after transcription when a local text model is active. */
+  defaultRewriteAction?: ProfileRewriteAction;
 };
 
 export const PROFILE_AUTO_PASTE: readonly AutoPasteMode[] = ["default", "on", "off"];
+export const PROFILE_REWRITE_ACTIONS: readonly ProfileRewriteAction[] = [
+  "none",
+  "shorten",
+  "professional",
+  "email",
+  "bullets",
+];
 
 export const PROFILE_TONES: readonly Tone[] = ["neutral", "professional", "casual"];
 export const PROFILE_LEVELS: readonly ProcessingLevel[] = ["light", "standard", "strong"];
@@ -42,14 +54,30 @@ export function findProfile(
   return profiles.find((profile) => normalizeAppName(profile.app) === wanted) ?? null;
 }
 
+function sanitizeRewriteAction(value: unknown): ProfileRewriteAction {
+  return typeof value === "string" &&
+    PROFILE_REWRITE_ACTIONS.includes(value as ProfileRewriteAction)
+    ? (value as ProfileRewriteAction)
+    : "none";
+}
+
+/** "none" and a missing value mean the same, so only an explicit rewrite action persists. */
+function persistedRewriteAction(value: unknown): { defaultRewriteAction?: ProfileRewriteAction } {
+  const sanitized = sanitizeRewriteAction(value);
+  return sanitized !== "none" ? { defaultRewriteAction: sanitized } : {};
+}
+
 /** Overlays the profile on the default settings. Without a profile the defaults stay unchanged. */
 export function applyProfile<T extends ProfileSettings>(
   settings: T,
   profile: AppProfile | null,
-): T {
+): T & { defaultRewriteAction?: ProfileRewriteAction } {
   if (!profile) return settings;
   const autoPaste =
     profile.autoPaste === "on" ? true : profile.autoPaste === "off" ? false : settings.autoPaste;
+  const profileRewrite = sanitizeRewriteAction(profile.defaultRewriteAction);
+  const defaultRewriteAction =
+    profileRewrite !== "none" ? profileRewrite : settings.defaultRewriteAction;
   return {
     ...settings,
     tone: profile.tone,
@@ -57,6 +85,7 @@ export function applyProfile<T extends ProfileSettings>(
     language: profile.language,
     // Without a global value and without an explicit profile value, the result carries no key.
     ...(autoPaste === undefined ? {} : { autoPaste }),
+    ...(defaultRewriteAction === undefined ? {} : { defaultRewriteAction }),
   };
 }
 
@@ -102,6 +131,7 @@ export function sanitizeProfiles(value: unknown): AppProfile[] {
       processing: item.processing,
       language: item.language,
       ...persistedAutoPaste(item.autoPaste),
+      ...persistedRewriteAction(item.defaultRewriteAction),
     });
     if (result.length >= MAX_PROFILES) break;
   }
@@ -110,7 +140,7 @@ export function sanitizeProfiles(value: unknown): AppProfile[] {
 
 export type ProfileEdit = { profiles: AppProfile[]; error?: string };
 
-/** Loads a saved profile into a form draft, normalizing an omitted autoPaste to "default". */
+/** Loads a saved profile into a form draft, normalizing omitted optional fields to their defaults. */
 export function profileToDraft(profile: AppProfile): AppProfile {
   return {
     app: profile.app,
@@ -118,6 +148,7 @@ export function profileToDraft(profile: AppProfile): AppProfile {
     processing: profile.processing,
     language: profile.language,
     autoPaste: profile.autoPaste ?? "default",
+    defaultRewriteAction: sanitizeRewriteAction(profile.defaultRewriteAction),
   };
 }
 
@@ -148,8 +179,13 @@ export function saveProfile(
   const targetIndex = editingIndex >= 0 ? editingIndex : existing;
   if (targetIndex < 0 && profiles.length >= MAX_PROFILES)
     return { profiles: [...profiles], error: `Es sind höchstens ${MAX_PROFILES} Profile möglich.` };
-  const { autoPaste: _drop, ...rest } = draft;
-  const next: AppProfile = { ...rest, app, ...persistedAutoPaste(draft.autoPaste) };
+  const { autoPaste: _drop, defaultRewriteAction: _dropRewrite, ...rest } = draft;
+  const next: AppProfile = {
+    ...rest,
+    app,
+    ...persistedAutoPaste(draft.autoPaste),
+    ...persistedRewriteAction(draft.defaultRewriteAction),
+  };
   if (targetIndex < 0) return { profiles: [...profiles, next] };
   return { profiles: profiles.map((profile, index) => (index === targetIndex ? next : profile)) };
 }
