@@ -74,6 +74,54 @@ export function suggestionsFor(
   return uniqueTerms(candidates).filter((term) => !known.some((entry) => sameTerm(entry, term)));
 }
 
+function selectPromptTerms(
+  dictionary: string,
+  approved: string[],
+  maxChars: number,
+): { included: string[]; usedChars: number; totalCount: number } {
+  const terms = uniqueTerms([...dictionaryVocabulary(dictionary), ...approved]);
+  const included: string[] = [];
+  let usedChars = 0;
+  for (const term of terms) {
+    const added = usedChars + [...term].length + (included.length ? 2 : 0);
+    if (added > maxChars) break;
+    included.push(term);
+    usedChars = added;
+  }
+  return { included, usedChars, totalCount: terms.length };
+}
+
+export type VocabularyBudget = {
+  usedChars: number;
+  maxChars: number;
+  remainingChars: number;
+  includedCount: number;
+  totalCount: number;
+  omittedCount: number;
+};
+
+/**
+ * Calculates how much of the Whisper prompt budget is used by the combined dictionary and approved terms
+ * and how many terms are omitted once `maxChars` is reached.
+ */
+export function vocabularyBudget(
+  dictionary: string,
+  approved: string[],
+  maxChars = WHISPER_PROMPT_MAX_CHARS,
+): VocabularyBudget {
+  const limit = Math.max(0, maxChars);
+  const { included, usedChars, totalCount } = selectPromptTerms(dictionary, approved, limit);
+  const includedCount = included.length;
+  return {
+    usedChars,
+    maxChars: limit,
+    remainingChars: Math.max(0, limit - usedChars),
+    includedCount,
+    totalCount,
+    omittedCount: totalCount - includedCount,
+  };
+}
+
 /**
  * Builds the Whisper initial prompt: the written dictionary terms first, then the approved terms. It stops before the
  * first term that would pass `maxChars`, so it never cuts a term in half and the order decides the priority.
@@ -84,16 +132,7 @@ export function buildWhisperPrompt(
   approved: string[],
   maxChars = WHISPER_PROMPT_MAX_CHARS,
 ): string {
-  const terms = uniqueTerms([...dictionaryVocabulary(dictionary), ...approved]);
-  const included: string[] = [];
-  let length = 0;
-  for (const term of terms) {
-    const added = length + [...term].length + (included.length ? 2 : 0);
-    if (added > maxChars) break;
-    included.push(term);
-    length = added;
-  }
-  return included.join(", ");
+  return selectPromptTerms(dictionary, approved, maxChars).included.join(", ");
 }
 
 /** Request of the native `transcribe_local` command. `prompt` is present only for a dictation with a non-empty vocabulary. */

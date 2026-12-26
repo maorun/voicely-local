@@ -11,6 +11,7 @@ import {
   normalizeTerms,
   removeTerm,
   suggestionsFor,
+  vocabularyBudget,
   WHISPER_PROMPT_MAX_CHARS,
 } from "./vocabulary";
 
@@ -121,6 +122,70 @@ describe("buildWhisperPrompt", () => {
     expect([...prompt].length).toBeLessThanOrEqual(WHISPER_PROMPT_MAX_CHARS);
     // The first terms keep their priority: the prompt is a prefix of the full list.
     expect(prompt.startsWith("Fachbegriff0, Fachbegriff1, ")).toBe(true);
+  });
+});
+
+describe("vocabularyBudget", () => {
+  it("reports zero usage and full remaining budget when empty", () => {
+    expect(vocabularyBudget("", [])).toEqual({
+      usedChars: 0,
+      maxChars: WHISPER_PROMPT_MAX_CHARS,
+      remainingChars: WHISPER_PROMPT_MAX_CHARS,
+      includedCount: 0,
+      totalCount: 0,
+      omittedCount: 0,
+    });
+  });
+
+  it("counts deduplicated dictionary and approved terms within budget", () => {
+    const dictionary = "kuber netties => Kubernetes";
+    const approved = ["Typeless", "kubernetes", "Rovo Dev"];
+    const prompt = buildWhisperPrompt(dictionary, approved);
+    expect(vocabularyBudget(dictionary, approved)).toEqual({
+      usedChars: [...prompt].length,
+      maxChars: WHISPER_PROMPT_MAX_CHARS,
+      remainingChars: WHISPER_PROMPT_MAX_CHARS - [...prompt].length,
+      includedCount: 3,
+      totalCount: 3,
+      omittedCount: 0,
+    });
+  });
+
+  it("reports exact usage, remaining chars and omitted count when custom limit is exceeded", () => {
+    expect(vocabularyBudget("", ["alpha", "beta", "gamma"], 12)).toEqual({
+      usedChars: 11,
+      maxChars: 12,
+      remainingChars: 1,
+      includedCount: 2,
+      totalCount: 3,
+      omittedCount: 1,
+    });
+    expect(vocabularyBudget("", ["alpha", "beta"], 4)).toEqual({
+      usedChars: 0,
+      maxChars: 4,
+      remainingChars: 4,
+      includedCount: 0,
+      totalCount: 2,
+      omittedCount: 2,
+    });
+  });
+
+  it("reports omitted terms when combined terms exceed WHISPER_PROMPT_MAX_CHARS", () => {
+    const dictLines = Array.from({ length: 15 }, (_, i) => `word${i} => DictTerm${i}`);
+    const dictionary = dictLines.join("\n");
+    const approved = Array.from({ length: 25 }, (_, i) => `ApprovedTerm${i}`);
+    const prompt = buildWhisperPrompt(dictionary, approved);
+    const budget = vocabularyBudget(dictionary, approved);
+    const includedTerms = prompt ? prompt.split(", ") : [];
+
+    expect(budget.maxChars).toBe(WHISPER_PROMPT_MAX_CHARS);
+    expect(budget.usedChars).toBe([...prompt].length);
+    expect(budget.usedChars).toBeLessThanOrEqual(WHISPER_PROMPT_MAX_CHARS);
+    expect(budget.remainingChars).toBe(WHISPER_PROMPT_MAX_CHARS - budget.usedChars);
+    expect(budget.totalCount).toBe(40);
+    expect(budget.includedCount).toBe(includedTerms.length);
+    expect(budget.omittedCount).toBe(40 - includedTerms.length);
+    expect(budget.omittedCount).toBeGreaterThan(0);
   });
 });
 

@@ -49,15 +49,6 @@ No open entry.
 - **Goal:** Add a "Sprache" submenu (`Automatisch`, `Deutsch`, `Englisch`) and an "Automatisch einfügen" check item to the tray menu, synced with `settings` and disabled while recording or when Accessibility permission is missing.
 - **Acceptance test:** Rust unit tests in `src-tauri/src/tray.rs` and TypeScript tests in `src/trayState.test.ts` verify checked states and disabled gating during recording.
 
-### Show the remaining character budget in the Whisper vocabulary editor
-
-- **Rank:** Feature model. Total 25/40 (dictation 5, privacy 9, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** whisper, ui, settings.
-- **Location:** `src/vocabulary.ts` (`buildWhisperPrompt`, `WHISPER_PROMPT_MAX_CHARS`), `src/views/SettingsView.tsx`, `src/vocabulary.test.ts`.
-- **Problem:** `buildWhisperPrompt` silently drops terms once the 300-character budget is full. Users with many dictionary and vocabulary entries cannot see how much budget is used or how many terms are omitted.
-- **Goal:** Add a pure helper `vocabularyBudget(dictionary, approved)` returning used characters, max characters and the count of omitted terms, and show a compact usage indicator in the vocabulary section of `SettingsView.tsx`.
-- **Acceptance test:** Unit tests in `src/vocabulary.test.ts` report exact character usage and omitted count when combined terms exceed `WHISPER_PROMPT_MAX_CHARS`.
-
 ### Add a button to add selected editor words to the Whisper vocabulary
 
 - **Rank:** Feature model. Total 25/40 (dictation 6, privacy 8, harmony 6, safety 5). Effort S. Estimate.

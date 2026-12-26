@@ -21,7 +21,7 @@ import {
   type SilenceSeconds,
 } from "../settings";
 import type { ProcessingLevel } from "../text";
-import { removeTerm, WHISPER_PROMPT_MAX_CHARS } from "../vocabulary";
+import { removeTerm, vocabularyBudget, WHISPER_PROMPT_MAX_CHARS } from "../vocabulary";
 import VoiceCommandsSettings from "../VoiceCommandsSettings";
 import { DELETE_ALL_DATA_CONFIRMATION } from "../localData";
 import ModelManager from "./ModelManager";
@@ -119,6 +119,7 @@ export default function SettingsView({
     approveVocabularyTerm,
     loadVocabularySuggestions,
   } = vocabulary;
+  const promptBudget = vocabularyBudget(settings.dictionary, settings.whisperVocabulary);
   const { retentionDraft, setRetentionDraft, commitRetentionDraft } = retention;
   return (
     <section className="settings">
@@ -543,6 +544,18 @@ export default function SettingsView({
             auf diesem Gerät und ist auf {WHISPER_PROMPT_MAX_CHARS} Zeichen begrenzt. Er gilt für
             jede Sprache und kann die automatische Spracherkennung beeinflussen.
           </p>
+          <div className="vocabulary-budget" role="status" aria-live="polite">
+            <span className="vocabulary-budget-usage">
+              {promptBudget.usedChars} / {promptBudget.maxChars} Zeichen genutzt
+            </span>
+            {promptBudget.omittedCount > 0 && (
+              <span className="vocabulary-budget-warning">
+                {promptBudget.omittedCount === 1
+                  ? "1 Begriff passt nicht mehr in den Hinweis"
+                  : `${promptBudget.omittedCount} Begriffe passen nicht mehr in den Hinweis`}
+              </span>
+            )}
+          </div>
           <div className="vocabulary-add">
             <input
               value={vocabularyInput}

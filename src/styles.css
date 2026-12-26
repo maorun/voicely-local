@@ -1483,6 +1483,25 @@ legend {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.vocabulary-budget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  font: 11px "DM Mono";
+  color: var(--muted);
+}
+.audio-quality .vocabulary-budget span {
+  grid-column: auto;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.audio-quality .vocabulary-budget .vocabulary-budget-warning {
+  color: var(--danger-text);
+  font-weight: 600;
+}
 .vocabulary-add {
   display: flex;
   gap: 8px;
