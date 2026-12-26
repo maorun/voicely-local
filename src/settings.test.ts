@@ -70,6 +70,16 @@ describe("loadSettings", () => {
     expect(loadSettings(kept).textModelIdleMinutes).toBe(15);
   });
 
+  it("defaults the Whisper idle time to 5 minutes and falls back for an invalid value", () => {
+    expect(DEFAULT_SETTINGS.whisperIdleMinutes).toBe(5);
+    const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ whisperIdleMinutes: 7 }) });
+    expect(loadSettings(storage).whisperIdleMinutes).toBe(5);
+    const kept = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ whisperIdleMinutes: 1 }) });
+    expect(loadSettings(kept).whisperIdleMinutes).toBe(1);
+    const fifteen = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ whisperIdleMinutes: 15 }) });
+    expect(loadSettings(fifteen).whisperIdleMinutes).toBe(15);
+  });
+
   it("defaults the maximum recording length to 10 minutes and falls back for an invalid value", () => {
     expect(DEFAULT_SETTINGS.maxRecordingMinutes).toBe(10);
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ maxRecordingMinutes: 7 }) });

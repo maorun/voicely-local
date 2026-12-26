@@ -198,6 +198,13 @@ describe("parseSettingsImport limits", () => {
     expect(imported(wrap({ textModelIdleMinutes: 7 })).settings.textModelIdleMinutes).toBe(
       DEFAULT_SETTINGS.textModelIdleMinutes,
     );
+    for (const whisperIdleMinutes of [1, 5, 15])
+      expect(imported(wrap({ whisperIdleMinutes })).settings.whisperIdleMinutes).toBe(
+        whisperIdleMinutes,
+      );
+    expect(imported(wrap({ whisperIdleMinutes: 7 })).settings.whisperIdleMinutes).toBe(
+      DEFAULT_SETTINGS.whisperIdleMinutes,
+    );
     for (const silenceSeconds of [0, 10, 12, 15, 20])
       expect(imported(wrap({ silenceSeconds })).settings.silenceSeconds).toBe(silenceSeconds);
     for (const maxRecordingMinutes of [5, 10, 15, 20, 30, 60])

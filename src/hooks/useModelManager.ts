@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { disposeWhenUnmounted } from "../events";
 import type { TextModelIdleMinutes } from "../settings";
-import { unloadTextModel } from "../models";
+import { unloadTextModel, unloadWhisperModel } from "../models";
 import type { DownloadProgress, TextModel } from "../models";
 import { whisperActionPresentation, type WhisperAction } from "../whisperModels";
 
@@ -12,6 +12,7 @@ export type ModelToast = { title: string; subtitle: string };
 type ModelManagerOptions = {
   wifiOnlyDownloads: boolean;
   textModelIdleMinutes: TextModelIdleMinutes;
+  whisperIdleMinutes: TextModelIdleMinutes;
   setToast: (toast: ModelToast) => void;
   refreshSystemStatus: () => Promise<void>;
 };
@@ -20,6 +21,7 @@ type ModelManagerOptions = {
 export function useModelManager({
   wifiOnlyDownloads,
   textModelIdleMinutes,
+  whisperIdleMinutes,
   setToast,
   refreshSystemStatus,
 }: ModelManagerOptions) {
@@ -32,6 +34,7 @@ export function useModelManager({
   const [whisperMessage, setWhisperMessage] = useState("");
   const [modelWarming, setModelWarming] = useState(false);
   const [textModelLoaded, setTextModelLoaded] = useState(false);
+  const [whisperModelLoaded, setWhisperModelLoaded] = useState(false);
   const [discardingModelId, setDiscardingModelId] = useState<string | null>(null);
   const activationTimeoutRef = useRef<number | null>(null);
 
@@ -42,6 +45,7 @@ export function useModelManager({
     invoke<TextModel[]>("list_whisper_models")
       .then(setWhisperModels)
       .catch((error) => setWhisperMessage(String(error)));
+    invoke<boolean>("whisper_worker_loaded").then(setWhisperModelLoaded).catch(() => undefined);
     setModelWarming(true);
     void invoke<boolean>("warm_up_text_model")
       .then((warmed) => {
@@ -61,15 +65,26 @@ export function useModelManager({
     );
   }, [textModelIdleMinutes]);
   useEffect(() => {
+    void invoke("set_whisper_idle_minutes", { minutes: whisperIdleMinutes }).catch(() => undefined);
+  }, [whisperIdleMinutes]);
+  useEffect(() => {
     const loaded = disposeWhenUnmounted(
       listen("text-model-loaded", () => setTextModelLoaded(true)),
     );
     const unloaded = disposeWhenUnmounted(
       listen("text-model-unloaded", () => setTextModelLoaded(false)),
     );
+    const whisperLoaded = disposeWhenUnmounted(
+      listen("whisper-model-loaded", () => setWhisperModelLoaded(true)),
+    );
+    const whisperUnloaded = disposeWhenUnmounted(
+      listen("whisper-model-unloaded", () => setWhisperModelLoaded(false)),
+    );
     return () => {
       loaded();
       unloaded();
+      whisperLoaded();
+      whisperUnloaded();
     };
   }, []);
   async function unloadModel() {
@@ -79,6 +94,15 @@ export function useModelManager({
       setModelMessage(state.message);
     } catch (error) {
       setModelMessage(String(error));
+    }
+  }
+  async function unloadWhisper() {
+    try {
+      const state = await unloadWhisperModel((command) => invoke<boolean>(command));
+      setWhisperModelLoaded(state.loaded);
+      setWhisperMessage(state.message);
+    } catch (error) {
+      setWhisperMessage(String(error));
     }
   }
   useEffect(() => {
@@ -240,7 +264,9 @@ export function useModelManager({
     whisperMessage,
     modelWarming,
     textModelLoaded,
+    whisperModelLoaded,
     unloadModel,
+    unloadWhisper,
     manageModel,
     cancelModelDownload,
     deleteModel,

@@ -53,3 +53,12 @@ export async function unloadTextModel(
   if (outcome === "unloaded") return { loaded: false, message: "Das Textmodell wurde entladen." };
   return { loaded: false, message: "Das Textmodell ist nicht geladen." };
 }
+
+/** Asks the backend to end the idle Whisper worker and maps the answer to the UI state. */
+export async function unloadWhisperModel(
+  invokeCommand: (command: "unload_whisper_model") => Promise<boolean>,
+): Promise<UnloadResult> {
+  const unloaded = await invokeCommand("unload_whisper_model");
+  if (unloaded) return { loaded: false, message: "Das Whisper-Modell wurde entladen." };
+  return { loaded: false, message: "Das Whisper-Modell ist nicht geladen." };
+}

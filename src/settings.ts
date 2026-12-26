@@ -54,6 +54,7 @@ export type Settings = {
   translationLanguage: TranslationLanguage;
   wifiOnlyDownloads: boolean;
   textModelIdleMinutes: TextModelIdleMinutes;
+  whisperIdleMinutes: TextModelIdleMinutes;
   autoPasteEnabled: boolean;
   /** A new dictation goes to the editor cursor and keeps the earlier text. Off replaces the editor text. */
   insertAtCursorEnabled: boolean;
@@ -95,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   translationLanguage: "de",
   wifiOnlyDownloads: true,
   textModelIdleMinutes: 5,
+  whisperIdleMinutes: 5,
   autoPasteEnabled: true,
   insertAtCursorEnabled: false,
   correctionMemoryEnabled: false,
@@ -128,6 +130,7 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   }
   if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.textModelIdleMinutes))
     loaded.textModelIdleMinutes = 5;
+  if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.whisperIdleMinutes)) loaded.whisperIdleMinutes = 5;
   if (!MAX_RECORDING_MINUTES_OPTIONS.includes(loaded.maxRecordingMinutes))
     loaded.maxRecordingMinutes = 10;
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
