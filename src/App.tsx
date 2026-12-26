@@ -212,6 +212,7 @@ export default function App() {
         rewrite={dictation.rewrite}
         cancelRewrite={dictation.cancelRewrite}
         canUndoRewrite={dictation.canUndoRewrite}
+        rewriteUndoCount={dictation.rewriteUndoCount}
         undoRewrite={dictation.undoRewrite}
         autoPaste={dictation.autoPaste}
         copy={dictation.copy}

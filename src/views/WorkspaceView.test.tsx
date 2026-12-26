@@ -3,7 +3,13 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TextSelection } from "../insertAtCursor";
-import { nextRewriteUndo, undoVisible, type RewriteUndo } from "../rewriteUndo";
+import {
+  EMPTY_REWRITE_UNDO,
+  nextRewriteUndo,
+  undoCount,
+  undoVisible,
+  type RewriteUndo,
+} from "../rewriteUndo";
 import { DEFAULT_SETTINGS } from "../settings";
 import WorkspaceView, { formatEditorCounts } from "./WorkspaceView";
 
@@ -28,7 +34,7 @@ describe("formatEditorCounts", () => {
 function EditorHarness({
   initialText,
   initialRaw = "",
-  initialUndo = null,
+  initialUndo = EMPTY_REWRITE_UNDO,
   ready = true,
   recording = false,
   busy = false,
@@ -41,7 +47,7 @@ function EditorHarness({
 }: {
   initialText: string;
   initialRaw?: string;
-  initialUndo?: RewriteUndo | null;
+  initialUndo?: RewriteUndo;
   ready?: boolean;
   recording?: boolean;
   busy?: boolean;
@@ -54,7 +60,7 @@ function EditorHarness({
 }) {
   const [text, setTextState] = useState(initialText);
   const [raw, setRaw] = useState(initialRaw);
-  const [undo, setUndo] = useState<RewriteUndo | null>(initialUndo);
+  const [undo, setUndo] = useState<RewriteUndo>(initialUndo);
 
   function setText(value: string) {
     setUndo((current) => nextRewriteUndo(current, { type: "edit" }));
@@ -83,7 +89,8 @@ function EditorHarness({
       retainCorrection={() => undefined}
       rewrite={() => undefined}
       cancelRewrite={() => undefined}
-      canUndoRewrite={undoVisible(undo, text)}
+      canUndoRewrite={undoVisible(undo)}
+      rewriteUndoCount={undoCount(undo)}
       undoRewrite={onUndoRewrite}
       autoPaste={onAutoPaste}
       copy={onCopy}
@@ -101,7 +108,7 @@ describe("WorkspaceView editor footer", () => {
     render(
       <EditorHarness
         initialText="Hallo Welt"
-        initialUndo={{ before: "Hallo", after: "Hallo Welt" }}
+        initialUndo={{ stack: ["Hallo"], pending: null }}
         onSelection={onSelection}
       />,
     );
@@ -215,7 +222,7 @@ describe("WorkspaceView window keyboard shortcuts", () => {
     render(
       <EditorHarness
         initialText="Hallo Welt"
-        initialUndo={{ before: "Hallo", after: "Hallo Welt" }}
+        initialUndo={{ stack: ["Hallo"], pending: null }}
         onSelection={() => undefined}
         onAutoPaste={onAutoPaste}
         onCopy={onCopy}
@@ -289,7 +296,7 @@ describe("WorkspaceView window keyboard shortcuts", () => {
     render(
       <EditorHarness
         initialText="Hallo Welt"
-        initialUndo={{ before: "Hallo", after: "Hallo Welt" }}
+        initialUndo={{ stack: ["Hallo"], pending: null }}
         busy={true}
         rewriting={true}
         onSelection={() => undefined}
@@ -303,6 +310,22 @@ describe("WorkspaceView window keyboard shortcuts", () => {
     fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
     expect(onAutoPaste).not.toHaveBeenCalled();
     expect(onUndoRewrite).not.toHaveBeenCalled();
+  });
+
+  it("shows the step count on Rückgängig when multiple rewrite undo steps are available", () => {
+    const onUndoRewrite = vi.fn();
+    render(
+      <EditorHarness
+        initialText="Schritt 2"
+        initialUndo={{ stack: ["Original", "Schritt 1"], pending: null }}
+        onSelection={() => undefined}
+        onUndoRewrite={onUndoRewrite}
+      />,
+    );
+
+    const undoButton = screen.getByRole("button", { name: "Rückgängig (2)" });
+    fireEvent.click(undoButton);
+    expect(onUndoRewrite).toHaveBeenCalledTimes(1);
   });
 });
 

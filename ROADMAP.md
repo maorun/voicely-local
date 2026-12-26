@@ -45,15 +45,6 @@ No open entry.
 - **Goal:** Add an optional setting "Fertiges Diktat automatisch kopieren" (off by default). When auto-paste does not run and this setting is on, copy the polished text to the clipboard automatically and show a status message.
 - **Acceptance test:** Unit tests in `src/settings.test.ts` and `src/hooks/useDictation.test.ts` verify the setting defaults to `false`, persists cleanly and copies the text when auto-paste is skipped.
 
-### Keep a multi-step undo history for rewrites in memory
-
-- **Rank:** Feature model. Total 29/40 (dictation 7, privacy 9, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** feature, ui, llm.
-- **Location:** `src/rewriteUndo.ts`, `src/rewriteUndo.test.ts`, `src/hooks/useDictation.ts`, `src/views/WorkspaceView.tsx`.
-- **Problem:** `rewriteUndo.ts` stores only the single text from before the last rewrite. If the user runs "Kürzen" and then "Professioneller", undoing can only step back once.
-- **Goal:** Keep an in-memory stack of up to 5 previous texts in `rewriteUndo.ts` (never persisted to `localStorage` or history) so repeated clicks on "Rückgängig" or `⇧⌘Z` step back through chained rewrites until the original dictation.
-- **Acceptance test:** Unit tests in `src/rewriteUndo.test.ts` push 3 sequential rewrites, undo all 3 in reverse order, cap the stack at 5 and clear the stack on manual edit or new dictation.
-
 ### Re-apply deterministic text cleanup when tone or processing level changes
 
 - **Rank:** Feature model. Total 28/40 (dictation 7, privacy 9, harmony 7, safety 5). Effort S. Estimate.

@@ -27,6 +27,7 @@ type WorkspaceViewProps = {
   rewrite: (action: RewriteAction | UserAction) => void;
   cancelRewrite: () => void;
   canUndoRewrite: boolean;
+  rewriteUndoCount?: number;
   undoRewrite: () => void;
   autoPaste: () => void;
   copy: () => void;
@@ -63,6 +64,7 @@ export default function WorkspaceView({
   rewrite,
   cancelRewrite,
   canUndoRewrite,
+  rewriteUndoCount = canUndoRewrite ? 1 : 0,
   undoRewrite,
   autoPaste,
   copy,
@@ -249,7 +251,7 @@ export default function WorkspaceView({
               onClick={undoRewrite}
               title="Letzte Umformulierung rückgängig machen (⇧⌘Z)"
             >
-              Rückgängig
+              {rewriteUndoCount > 1 ? `Rückgängig (${rewriteUndoCount})` : "Rückgängig"}
             </button>
           )}
           {modelWarming && !rewriting && (

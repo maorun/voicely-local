@@ -45,7 +45,9 @@ import {
 } from "../settings";
 import { rewriteActionArgs, type UserAction } from "../userActions";
 import {
+  EMPTY_REWRITE_UNDO,
   nextRewriteUndo,
+  undoCount,
   undoRestoreText,
   undoVisible,
   type RewriteUndo,
@@ -124,8 +126,8 @@ export function useDictation({
 }: UseDictationOptions) {
   const [raw, setRaw] = useState("");
   const [text, setTextState] = useState("");
-  // Text from before the last completed rewrite. Memory only: no history entry and no `localStorage`.
-  const [rewriteUndo, setRewriteUndo] = useState<RewriteUndo | null>(null);
+  // Stack of previous texts for chained rewrites. Memory only: no history entry and no `localStorage`.
+  const [rewriteUndo, setRewriteUndo] = useState<RewriteUndo>(EMPTY_REWRITE_UNDO);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rewriting, setRewriting] = useState(false);
@@ -761,7 +763,7 @@ export function useDictation({
     rewriteRequestRef.current = requestId;
     rewriteCancelledRef.current = false;
     generatedWordsRef.current = 0;
-    sendUndoEvent({ type: "rewrite-start" });
+    sendUndoEvent({ type: "start", source });
     selectionRef.current = null;
     setTextState("");
     setBusy(true);
@@ -776,12 +778,11 @@ export function useDictation({
       });
       const outcome = rewriteOutcome({ cancelled: rewriteCancelledRef.current, source, rewritten });
       setTextState(outcome.text);
-      sendUndoEvent({
-        type: "rewrite-end",
-        cancelled: rewriteCancelledRef.current,
-        source,
-        result: outcome.text,
-      });
+      if (rewriteCancelledRef.current) {
+        sendUndoEvent({ type: "fail" });
+      } else {
+        sendUndoEvent({ type: "complete", result: outcome.text });
+      }
       setStatus(outcome.status);
     } catch (error) {
       const outcome = rewriteOutcome({
@@ -790,6 +791,7 @@ export function useDictation({
         error: error instanceof Error ? error.message : String(error),
       });
       setTextState(outcome.text);
+      sendUndoEvent({ type: "fail" });
       setStatus(outcome.status);
     } finally {
       rewriteRequestRef.current = null;
@@ -800,11 +802,11 @@ export function useDictation({
   /** Puts the text from before the last completed rewrite back into the editor. */
   function undoRewrite() {
     if (busy || recording) return;
-    const restored = undoRestoreText(rewriteUndo, textRef.current);
+    const restored = undoRestoreText(rewriteUndo);
     if (restored === null) return;
     selectionRef.current = null;
     setTextState(restored);
-    sendUndoEvent({ type: "edit" });
+    sendUndoEvent({ type: "undo" });
     setStatus("Umformulierung rückgängig gemacht");
   }
   async function cancelRewrite() {
@@ -843,7 +845,8 @@ export function useDictation({
     pasteHistoryText,
     rewrite,
     cancelRewrite,
-    canUndoRewrite: !busy && !recording && undoVisible(rewriteUndo, text),
+    canUndoRewrite: !busy && !recording && undoVisible(rewriteUndo),
+    rewriteUndoCount: !busy && !recording ? undoCount(rewriteUndo) : 0,
     undoRewrite,
   };
 }
