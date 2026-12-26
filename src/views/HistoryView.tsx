@@ -5,6 +5,7 @@ import {
   buildHistoryExport,
   computeDailyStats,
   filterHistory,
+  hasDistinctRawTranscript,
   historyLanguages,
   type DictationEntry,
   type HistoryExportFormat,
@@ -213,6 +214,16 @@ export default function HistoryView({
                   Einfügen
                 </button>
                 <button onClick={() => void writeText(entry.text)}>Kopieren</button>
+                {hasDistinctRawTranscript(entry) && (
+                  <button
+                    onClick={() => {
+                      void writeText(entry.raw);
+                      onStatus("Roh-Transkript kopiert");
+                    }}
+                  >
+                    Roh kopieren
+                  </button>
+                )}
                 <button aria-pressed={entry.pinned === true} onClick={() => onTogglePin(entry.id)}>
                   {entry.pinned === true ? "Lösen" : "Anheften"}
                 </button>

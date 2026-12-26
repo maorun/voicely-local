@@ -7,6 +7,7 @@ import {
   countRemovedByRetention,
   countRemovedByToggle,
   filterHistory,
+  hasDistinctRawTranscript,
   hasRecordingDuration,
   historyLanguages,
   loadHistory,
@@ -575,5 +576,25 @@ describe("historyLanguages and filterHistory", () => {
     expect(rawMatch.map((item) => item.id)).toEqual(["en-plain"]);
     const none = filterHistory(entries, { pinnedOnly: true, language: "de", query: "entwurf" });
     expect(none).toEqual([]);
+  });
+});
+
+describe("hasDistinctRawTranscript", () => {
+  it("returns true when raw is non-empty and differs from text after trimming", () => {
+    expect(hasDistinctRawTranscript({ text: "Hallo Welt.", raw: "hallo welt" })).toBe(true);
+    expect(hasDistinctRawTranscript({ text: "Clean text", raw: "  raw text  " })).toBe(true);
+  });
+
+  it("returns false when raw matches text after trimming", () => {
+    expect(hasDistinctRawTranscript({ text: "Hallo Welt", raw: "Hallo Welt" })).toBe(false);
+    expect(hasDistinctRawTranscript({ text: "  Hallo Welt ", raw: "Hallo Welt  " })).toBe(false);
+  });
+
+  it("returns false when raw is empty, whitespace-only, or not a string", () => {
+    expect(hasDistinctRawTranscript({ text: "Hallo Welt", raw: "" })).toBe(false);
+    expect(hasDistinctRawTranscript({ text: "Hallo Welt", raw: "   \n\t " })).toBe(false);
+    expect(
+      hasDistinctRawTranscript({ text: "Hallo Welt", raw: undefined as unknown as string }),
+    ).toBe(false);
   });
 });
