@@ -451,6 +451,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
 
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
     editor.setSelectionRange(6, 6);
     fireEvent.select(editor);
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
@@ -460,6 +461,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     const longWord = "a".repeat(65);
     render(<EditorHarness initialText={`   ... ${longWord}`} onSelection={() => undefined} />);
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
 
     editor.setSelectionRange(0, 3);
     fireEvent.select(editor);
@@ -484,6 +486,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
       />,
     );
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
 
     editor.setSelectionRange(6, 11);
     fireEvent.select(editor);
@@ -501,6 +504,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
   it("hides + Vokabular when the editor blurs or the selection collapses", () => {
     render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
 
     editor.setSelectionRange(6, 11);
     fireEvent.select(editor);
@@ -509,6 +513,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     fireEvent.blur(editor);
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
 
+    fireEvent.focus(editor);
     editor.setSelectionRange(0, 5);
     fireEvent.select(editor);
     expect(screen.getByRole("button", { name: "+ Vokabular" })).toBeTruthy();
