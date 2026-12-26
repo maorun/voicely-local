@@ -70,6 +70,7 @@ export default function App() {
   const modelManager = useModelManager({
     wifiOnlyDownloads: settings.wifiOnlyDownloads,
     textModelIdleMinutes: settings.textModelIdleMinutes,
+    whisperIdleMinutes: settings.whisperIdleMinutes,
     setToast,
     refreshSystemStatus,
   });

@@ -4,6 +4,7 @@ import {
   formatBytes,
   interruptedDownloads,
   unloadTextModel,
+  unloadWhisperModel,
   type TextModel,
 } from "./models";
 
@@ -72,5 +73,17 @@ describe("unloadTextModel", () => {
   it("reports not loaded when no worker runs", async () => {
     const result = await unloadTextModel(async () => "none");
     expect(result.loaded).toBe(false);
+  });
+});
+
+describe("unloadWhisperModel", () => {
+  it("reports the worker as not loaded after an unload", async () => {
+    const result = await unloadWhisperModel(async () => true);
+    expect(result).toEqual({ loaded: false, message: "Das Whisper-Modell wurde entladen." });
+  });
+
+  it("reports not loaded when no worker runs", async () => {
+    const result = await unloadWhisperModel(async () => false);
+    expect(result).toEqual({ loaded: false, message: "Das Whisper-Modell ist nicht geladen." });
   });
 });

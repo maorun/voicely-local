@@ -22,8 +22,26 @@ struct TranscriptionRequest { wav_base64: String, language: Option<String>, requ
 /// One running Whisper worker. `cancelled` tells the waiting thread that the exit came from a user cancel.
 struct RunningTranscription { child: Mutex<std::process::Child>, cancelled: std::sync::atomic::AtomicBool }
 
-const WHISPER_IDLE_TIMEOUT_SECS: u64 = 5 * 60;
+const WHISPER_IDLE_DEFAULT_MINUTES: u64 = 5;
+const WHISPER_IDLE_CHOICES_MINUTES: [u64; 3] = [1, 5, 15];
+const WHISPER_IDLE_TIMEOUT_SECS: u64 = WHISPER_IDLE_DEFAULT_MINUTES * 60;
 static NEXT_WHISPER_REQUEST_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Returns the idle time for a user choice. Only the listed minute values are valid.
+fn whisper_idle_timeout(minutes: u64) -> Option<Duration> {
+    WHISPER_IDLE_CHOICES_MINUTES
+        .contains(&minutes)
+        .then(|| Duration::from_secs(minutes * 60))
+}
+
+fn apply_whisper_idle_minutes(state: &TranscriptionState, minutes: u64) -> Result<(), String> {
+    let timeout = whisper_idle_timeout(minutes)
+        .ok_or("Ungültige Leerlaufzeit für das Whisper-Modell.")?;
+    state
+        .idle_secs
+        .store(timeout.as_secs(), std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
 
 enum WhisperWorkerEvent {
     Result(TranscriptionResult),
@@ -133,6 +151,46 @@ fn unload_whisper_if_idle(state: &TranscriptionState, handle: &Arc<WhisperWorker
     true
 }
 
+/// Ends the persistent Whisper worker immediately when it is idle.
+/// Returns `Ok(true)` if an idle worker was unloaded, `Ok(false)` if no worker was loaded,
+/// or `Err(...)` while a transcription is actively running.
+fn unload_whisper_now(state: &TranscriptionState) -> Result<bool, String> {
+    let running = state
+        .running
+        .lock()
+        .map_err(|_| "Whisper-Status konnte nicht gesperrt werden.".to_string())?;
+    if !running.is_empty() {
+        return Err("Das Whisper-Modell arbeitet gerade und bleibt geladen.".into());
+    }
+    let mut worker = state
+        .worker
+        .lock()
+        .map_err(|_| "Whisper-Status konnte nicht gesperrt werden.".to_string())?;
+    let active_request = state
+        .active_request
+        .lock()
+        .map_err(|_| "Whisper-Status konnte nicht gesperrt werden.".to_string())?;
+    if active_request.is_some() {
+        return Err("Das Whisper-Modell arbeitet gerade und bleibt geladen.".into());
+    }
+    let Some(handle) = worker.take() else {
+        return Ok(false);
+    };
+    drop(active_request);
+    drop(worker);
+    drop(running);
+    terminate_whisper_handle(&handle);
+    Ok(true)
+}
+
+fn is_whisper_worker_loaded(state: &TranscriptionState) -> bool {
+    state
+        .worker
+        .lock()
+        .map(|worker| worker.is_some())
+        .unwrap_or(false)
+}
+
 fn dispatch_whisper_line(active_request: &Mutex<Option<ActiveWhisperRequest>>, line: &str) {
     let value: serde_json::Value = match serde_json::from_str(line) { Ok(value) => value, Err(_) => return };
     let kind = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -188,6 +246,7 @@ fn transcribe_with_persistent_worker(
     request_id: Option<&str>,
     deadline: Duration,
     on_stderr: impl Fn(&str) + Send + 'static,
+    on_worker_loaded: impl Fn(bool) + Send + Sync + 'static,
 ) -> Result<TranscriptionResult, String> {
     let _request_guard = state.request_lock.lock().map_err(|_| "Whisper-Status konnte nicht gesperrt werden.")?;
     let started = Instant::now();
@@ -294,11 +353,13 @@ fn transcribe_with_persistent_worker(
             });
         }
 
+        let on_worker_loaded = Arc::new(on_worker_loaded);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         {
             let active_request = state.active_request.clone();
             let worker = state.worker.clone();
             let handle = handle.clone();
+            let on_worker_loaded = on_worker_loaded.clone();
             thread::spawn(move || {
                 let mut reader = BufReader::new(stdout);
                 let mut line = String::new();
@@ -338,10 +399,16 @@ fn transcribe_with_persistent_worker(
                         }
                     }
                 }
-                if let Ok(mut guard) = worker.lock() {
+                let is_empty = if let Ok(mut guard) = worker.lock() {
                     if guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false) {
                         *guard = None;
                     }
+                    guard.is_none()
+                } else {
+                    false
+                };
+                if is_empty {
+                    on_worker_loaded(false);
                 }
             });
         }
@@ -380,9 +447,11 @@ fn transcribe_with_persistent_worker(
         if let Ok(mut worker_guard) = state.worker.lock() {
             *worker_guard = Some(handle.clone());
         }
+        on_worker_loaded(true);
         {
             let state = state.clone();
             let handle = handle.clone();
+            let on_worker_loaded = on_worker_loaded.clone();
             thread::spawn(move || loop {
                 let timeout = state.idle_timeout();
                 let sleep_for = timeout.min(Duration::from_secs(30)).max(Duration::from_millis(25));
@@ -391,7 +460,10 @@ fn transcribe_with_persistent_worker(
                     .map(|guard| guard.as_ref().map(|current| Arc::ptr_eq(current, &handle)).unwrap_or(false))
                     .unwrap_or(false);
                 if !still_active { break; }
-                if unload_whisper_if_idle(&state, &handle, state.idle_timeout()) { break; }
+                if unload_whisper_if_idle(&state, &handle, state.idle_timeout()) {
+                    on_worker_loaded(false);
+                    break;
+                }
             });
         }
         handle
@@ -1144,6 +1216,7 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
         let worker_path = whisper_worker_path(&app)?;
         let model_path = active_whisper_model_path(&app)?;
         let app_for_log = app.clone();
+        let app_for_state = app.clone();
         transcribe_with_persistent_worker(
             state.inner(),
             &worker_path,
@@ -1154,6 +1227,10 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
             request.request_id.as_deref(),
             deadline,
             move |stderr| append_diagnostic_log(&app_for_log, stderr),
+            move |loaded| {
+                let event = if loaded { "whisper-model-loaded" } else { "whisper-model-unloaded" };
+                let _ = app_for_state.emit(event, ());
+            },
         )
     })();
     let _ = fs::remove_file(&input);
@@ -1164,6 +1241,35 @@ fn transcribe_local(app: AppHandle, state: State<TranscriptionState>, request: T
 #[tauri::command]
 fn cancel_local_transcription(state: State<TranscriptionState>, request_id: String) -> Result<(), String> {
     kill_transcription(state.inner(), &request_id).map(|_| ())
+}
+
+/// Sets the idle time of the persistent Whisper worker. Accepts 1, 5 or 15 minutes.
+#[tauri::command]
+fn set_whisper_idle_minutes(state: State<TranscriptionState>, minutes: u64) -> Result<(), String> {
+    apply_whisper_idle_minutes(state.inner(), minutes)
+}
+
+/// Ends the idle persistent Whisper worker so its memory is free.
+/// Runs in a blocking task so the UI thread never waits for worker cleanup.
+#[tauri::command]
+async fn unload_whisper_model(
+    app: AppHandle,
+    state: State<'_, TranscriptionState>,
+) -> Result<bool, String> {
+    let state = state.inner().clone();
+    let unloaded = tauri::async_runtime::spawn_blocking(move || unload_whisper_now(&state))
+        .await
+        .map_err(|e| format!("Entladen fehlgeschlagen: {e}"))??;
+    if unloaded {
+        let _ = app.emit("whisper-model-unloaded", ());
+    }
+    Ok(unloaded)
+}
+
+/// Returns whether the persistent Whisper worker is currently loaded in memory.
+#[tauri::command]
+fn whisper_worker_loaded(state: State<TranscriptionState>) -> bool {
+    is_whisper_worker_loaded(state.inner())
 }
 
 fn migrate_legacy_macos_data() {
@@ -1215,7 +1321,7 @@ pub fn run() {
         };
         let _ = app.emit("global-shortcut", NativeShortcutEvent { shortcut: shortcut.to_string(), state });
     }).build()).plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
-      .invoke_handler(tauri::generate_handler![cancel_local_transcription, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_diagnostic_bundle, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, pick_wav_file, models::list_text_models, models::download_text_model, models::cancel_text_model_download, models::delete_text_model, models::discard_text_model_partial, models::discard_whisper_model_partial, models::select_text_model, models::list_whisper_models, models::download_whisper_model, models::select_whisper_model, models::delete_whisper_model, llm::rewrite_local, llm::cancel_local_rewrite, llm::unload_text_model, llm::set_text_model_idle_minutes, llm::warm_up_text_model, benchmark_models, overlay::show_dictation_overlay, overlay::hide_dictation_overlay, paste::execute_voice_command, paste::frontmost_application_name, paste::paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, set_tray_microphones, learned_vocabulary, check_latest_release])
+      .invoke_handler(tauri::generate_handler![cancel_local_transcription, set_whisper_idle_minutes, unload_whisper_model, whisper_worker_loaded, initialize_local_engine, get_system_status, request_accessibility_permission, read_diagnostic_log, log_diagnostic, clear_diagnostic_log, export_diagnostic_bundle, delete_all_local_data, export_history_file, export_settings_file, import_settings_file, export_dictionary_file, import_dictionary_file, pick_wav_file, models::list_text_models, models::download_text_model, models::cancel_text_model_download, models::delete_text_model, models::discard_text_model_partial, models::discard_whisper_model_partial, models::select_text_model, models::list_whisper_models, models::download_whisper_model, models::select_whisper_model, models::delete_whisper_model, llm::rewrite_local, llm::cancel_local_rewrite, llm::unload_text_model, llm::set_text_model_idle_minutes, llm::warm_up_text_model, benchmark_models, overlay::show_dictation_overlay, overlay::hide_dictation_overlay, paste::execute_voice_command, paste::frontmost_application_name, paste::paste_into_active_app, transcribe_local, retain_correction_memory, delete_correction_memory, validate_correction_memory_url, learned_correction_rules, set_tray_state, set_tray_paste_last_enabled, set_tray_microphones, learned_vocabulary, check_latest_release])
       .build(tauri::generate_context!()).expect("Fehler beim Starten von Voicely Local")
       .run(|_app, _event| {
           // A Dock click must restore the main window that a close request only hides.
@@ -1354,8 +1460,8 @@ mod tests {
         let model = PathBuf::from("/tmp/mock-whisper-small.bin");
         let audio = PathBuf::from("/tmp/mock-audio.wav");
 
-        let first = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", Some("Voicely"), Some("p1"), Duration::from_secs(10), |_| {}).expect("first");
-        let second = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "en", None, Some("p2"), Duration::from_secs(10), |_| {}).expect("second");
+        let first = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", Some("Voicely"), Some("p1"), Duration::from_secs(10), |_| {}, |_| {}).expect("first");
+        let second = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "en", None, Some("p2"), Duration::from_secs(10), |_| {}, |_| {}).expect("second");
 
         assert_eq!(first, TranscriptionResult { text: "ok-p1".into(), language: "de".into() });
         assert_eq!(second, TranscriptionResult { text: "ok-p2".into(), language: "en".into() });
@@ -1390,7 +1496,7 @@ mod tests {
             let state = state.clone();
             let worker = worker.clone();
             thread::spawn(move || {
-                transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", None, Some("pc1"), Duration::from_secs(30), |_| {})
+                transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", None, Some("pc1"), Duration::from_secs(30), |_| {}, |_| {})
             })
         };
 
@@ -1432,7 +1538,7 @@ mod tests {
         let audio = PathBuf::from("/tmp/mock-audio.wav");
 
         let started = Instant::now();
-        let error = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", None, Some("pt1"), Duration::from_secs(2), |_| {}).expect_err("timeout");
+        let error = transcribe_with_persistent_worker(&state, &worker, &model, &audio, "de", None, Some("pt1"), Duration::from_secs(2), |_| {}, |_| {}).expect_err("timeout");
         assert_eq!(error, TRANSCRIPTION_TIMEOUT);
         assert!(started.elapsed() < Duration::from_secs(10), "deadline did not stop persistent worker");
         assert!(state.active_request.lock().expect("lock").is_none());
@@ -1444,6 +1550,83 @@ mod tests {
 
         let _ = fs::remove_file(&pid_file);
         let _ = fs::remove_dir_all(worker.parent().expect("parent"));
+    }
+
+    #[test]
+    fn whisper_idle_minutes_validates_choices_and_updates_timeout() {
+        let state = TranscriptionState::default();
+        assert_eq!(state.idle_timeout(), Duration::from_secs(5 * 60));
+
+        apply_whisper_idle_minutes(&state, 1).expect("1 minute");
+        assert_eq!(state.idle_timeout(), Duration::from_secs(60));
+
+        apply_whisper_idle_minutes(&state, 15).expect("15 minutes");
+        assert_eq!(state.idle_timeout(), Duration::from_secs(15 * 60));
+
+        apply_whisper_idle_minutes(&state, 5).expect("5 minutes");
+        assert_eq!(state.idle_timeout(), Duration::from_secs(5 * 60));
+
+        for invalid in [0, 2, 7, 30] {
+            assert!(apply_whisper_idle_minutes(&state, invalid).is_err());
+            assert_eq!(state.idle_timeout(), Duration::from_secs(5 * 60));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unload_whisper_now_clears_idle_worker_and_leaves_busy_worker_untouched() {
+        let state = TranscriptionState::default();
+        assert!(!is_whisper_worker_loaded(&state));
+        assert_eq!(unload_whisper_now(&state), Ok(false));
+
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn cat");
+        let stdin = child.stdin.take().expect("stdin");
+        let handle = Arc::new(WhisperWorkerHandle {
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            model_path: PathBuf::from("/tmp/mock-whisper.bin"),
+            worker_path: PathBuf::from("/tmp/mock-worker"),
+            last_used: Mutex::new(Instant::now()),
+        });
+        *state.worker.lock().expect("lock") = Some(handle.clone());
+        assert!(is_whisper_worker_loaded(&state));
+
+        // Busy via `state.running`: must refuse and keep the worker loaded and alive.
+        let running_child = Command::new("sleep").arg("30").spawn().expect("spawn sleep");
+        let running_entry = Arc::new(RunningTranscription {
+            child: Mutex::new(running_child),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+        });
+        state.running.lock().expect("lock").insert("r1".into(), running_entry.clone());
+        assert!(unload_whisper_now(&state).is_err());
+        assert!(is_whisper_worker_loaded(&state));
+        assert!(matches!(handle.child.lock().expect("lock").try_wait(), Ok(None)));
+        state.running.lock().expect("lock").clear();
+        let _ = running_entry.child.lock().expect("lock").kill();
+        let _ = running_entry.child.lock().expect("lock").wait();
+
+        // Busy via `state.active_request`: must refuse and keep the worker loaded and alive.
+        let (tx, _rx) = std::sync::mpsc::channel();
+        *state.active_request.lock().expect("lock") = Some(ActiveWhisperRequest {
+            request_id: "p1".into(),
+            handle: handle.clone(),
+            cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            sender: tx,
+        });
+        assert!(unload_whisper_now(&state).is_err());
+        assert!(is_whisper_worker_loaded(&state));
+        assert!(matches!(handle.child.lock().expect("lock").try_wait(), Ok(None)));
+        *state.active_request.lock().expect("lock") = None;
+
+        // Idle: unloads and clears the worker.
+        assert_eq!(unload_whisper_now(&state), Ok(true));
+        assert!(!is_whisper_worker_loaded(&state));
+        assert_eq!(unload_whisper_now(&state), Ok(false));
     }
 
     #[test]

@@ -155,6 +155,8 @@ export default function SettingsView({
         onWifiOnlyDownloadsChange={(enabled) => update("wifiOnlyDownloads", enabled)}
         textModelIdleMinutes={settings.textModelIdleMinutes}
         onTextModelIdleMinutesChange={(minutes) => update("textModelIdleMinutes", minutes)}
+        whisperIdleMinutes={settings.whisperIdleMinutes}
+        onWhisperIdleMinutesChange={(minutes) => update("whisperIdleMinutes", minutes)}
       />
       <details>
         <summary>

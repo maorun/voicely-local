@@ -45,15 +45,6 @@ No open entry.
 - **Goal:** Add a button "Neu aufbereiten" in the editor card (visible when `raw` is non-empty and not busy) that re-runs `polishTranscript` on `raw` with the current tone, processing level, dictionary and language, pushing the previous editor text onto the rewrite undo stack.
 - **Acceptance test:** Component tests in `src/views/WorkspaceView.test.tsx` verify the button is hidden when `raw` is empty and invokes the re-polish handler when clicked.
 
-### Set the idle time and unload button for the persistent Whisper worker
-
-- **Rank:** Feature model. Total 28/40 (dictation 6, privacy 8, harmony 8, safety 6). Effort S. Estimate.
-- **Area:** whisper, worker, settings.
-- **Location:** `src-tauri/src/lib.rs` (`TranscriptionState`, `WHISPER_IDLE_TIMEOUT_SECS`), `src/views/ModelManager.tsx`, `src/hooks/useModelManager.ts`, `src/settings.ts`.
-- **Problem:** The persistent Whisper worker uses a fixed 5-minute idle timeout (`WHISPER_IDLE_TIMEOUT_SECS`) and has no manual unload button, even though Whisper Medium uses significant memory.
-- **Goal:** Add a Whisper idle-time setting (1, 5 or 15 minutes, default 5) and a "Whisper-Modell entladen" button in `ModelManager.tsx` backed by `set_whisper_idle_minutes` and `unload_whisper_model` commands, mirroring the text model controls. Never unload while a transcription runs.
-- **Acceptance test:** Rust unit tests in `src-tauri/src/lib.rs` verify the idle-minute validation and that unloading clears an idle worker while leaving a busy worker untouched.
-
 ### Format spoken German and English dates and percentages
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.

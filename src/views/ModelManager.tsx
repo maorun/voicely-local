@@ -9,6 +9,8 @@ type ModelManagerProps = {
   onWifiOnlyDownloadsChange: (enabled: boolean) => void;
   textModelIdleMinutes: TextModelIdleMinutes;
   onTextModelIdleMinutesChange: (minutes: TextModelIdleMinutes) => void;
+  whisperIdleMinutes: TextModelIdleMinutes;
+  onWhisperIdleMinutesChange: (minutes: TextModelIdleMinutes) => void;
 };
 
 /** Renders the Whisper and local text model sections of the settings. */
@@ -18,6 +20,8 @@ export default function ModelManager({
   onWifiOnlyDownloadsChange,
   textModelIdleMinutes,
   onTextModelIdleMinutesChange,
+  whisperIdleMinutes,
+  onWhisperIdleMinutesChange,
 }: ModelManagerProps) {
   const {
     textModels,
@@ -36,7 +40,9 @@ export default function ModelManager({
     discardPartialDownload,
     discardingModelId,
     textModelLoaded,
+    whisperModelLoaded,
     unloadModel,
+    unloadWhisper,
   } = models;
   const busy = modelAction !== null || whisperAction !== null || discardingModelId !== null;
   const running = (id: string) => modelAction === id || whisperAction?.modelId === id;
@@ -170,6 +176,25 @@ export default function ModelManager({
           Große Modelldownloads nur über WLAN{" "}
           <span>Verhindert versehentliche Downloads über mobile Hotspots.</span>
         </label>
+        <label className="wifi-only">
+          Whisper-Modell im Speicher halten für{" "}
+          <select
+            value={whisperIdleMinutes}
+            onChange={(event) =>
+              onWhisperIdleMinutesChange(Number(event.target.value) as TextModelIdleMinutes)
+            }
+          >
+            {TEXT_MODEL_IDLE_MINUTES.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes} {minutes === 1 ? "Minute" : "Minuten"}
+              </option>
+            ))}
+          </select>{" "}
+          <span>Danach gibt die App den Speicher des Whisper-Modells frei.</span>
+        </label>
+        <button onClick={() => void unloadWhisper()} disabled={!whisperModelLoaded}>
+          Whisper-Modell entladen
+        </button>
       </details>
       <details>
         <summary>
