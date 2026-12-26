@@ -27,8 +27,7 @@ function readPalette(body: string): Palette {
 const rootStart = css.indexOf(":root {");
 const lightBlock = block(css, css.indexOf("{", rootStart));
 const forcedDarkStart = css.indexOf(':root[data-theme="dark"] {');
-const forcedDarkBlock =
-  forcedDarkStart < 0 ? null : block(css, css.indexOf("{", forcedDarkStart));
+const forcedDarkBlock = forcedDarkStart < 0 ? null : block(css, css.indexOf("{", forcedDarkStart));
 const darkQuery = css.indexOf("@media (prefers-color-scheme: dark)");
 const darkOuter = darkQuery < 0 ? null : block(css, css.indexOf("{", darkQuery));
 const light = readPalette(lightBlock.body);
