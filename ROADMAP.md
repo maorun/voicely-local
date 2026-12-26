@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Paste any history entry directly into the active app
-
-- **Rank:** Feature model. Total 30/40 (dictation 8, privacy 8, harmony 8, safety 6). Effort S. Estimate.
-- **Area:** feature, history, paste.
-- **Location:** `src/views/HistoryView.tsx`, `src/App.tsx`, `src/hooks/useDictation.ts` (`pasteHistoryText`).
-- **Problem:** `HistoryView` offers "Öffnen" and "Kopieren" for each entry, but no direct action to paste an older or pinned dictation straight into the active app.
-- **Goal:** Add an "Einfügen" button on each history entry (enabled when Accessibility permission is granted and no recording or rewrite runs) that pastes the entry through `pasteHistoryText` with clipboard restore.
-- **Acceptance test:** A component or helper test disables the button without Accessibility permission and invokes `pasteHistoryText(entry.text)` on click when enabled.
-
 ### Copy the dictation to the clipboard automatically when auto-paste is off
 
 - **Rank:** Feature model. Total 29/40 (dictation 7, privacy 8, harmony 8, safety 6). Effort S. Estimate.

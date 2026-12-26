@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DictationEntry } from "../history";
+import HistoryView from "./HistoryView";
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+  writeText: vi.fn(),
+}));
+
+const SAMPLE_ENTRIES: DictationEntry[] = [
+  {
+    id: "entry-1",
+    createdAt: "2026-04-01T10:15:00.000Z",
+    text: "Erstes gespeichertes Diktat",
+    raw: "erstes gespeichertes diktat",
+    language: "de",
+    pinned: true,
+  },
+  {
+    id: "entry-2",
+    createdAt: "2026-04-01T09:00:00.000Z",
+    text: "Second saved dictation",
+    raw: "second saved dictation",
+    language: "en",
+  },
+];
+
+describe("HistoryView paste action", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("disables Einfügen when canPaste is false and does not invoke onPaste", () => {
+    const onPaste = vi.fn();
+    render(
+      <HistoryView
+        history={SAMPLE_ENTRIES}
+        canPaste={false}
+        onOpen={() => undefined}
+        onPaste={onPaste}
+        onRemove={() => undefined}
+        onTogglePin={() => undefined}
+        onClearAll={() => undefined}
+        onStatus={() => undefined}
+      />,
+    );
+
+    const pasteButtons = screen.getAllByRole("button", { name: "Einfügen" }) as HTMLButtonElement[];
+    expect(pasteButtons).toHaveLength(2);
+    for (const button of pasteButtons) {
+      expect(button.disabled).toBe(true);
+      expect(button.title).toContain("Bedienungshilfen");
+      fireEvent.click(button);
+    }
+    expect(onPaste).not.toHaveBeenCalled();
+  });
+
+  it("invokes onPaste with the clicked entry text when canPaste is true", () => {
+    const onPaste = vi.fn();
+    render(
+      <HistoryView
+        history={SAMPLE_ENTRIES}
+        canPaste={true}
+        onOpen={() => undefined}
+        onPaste={onPaste}
+        onRemove={() => undefined}
+        onTogglePin={() => undefined}
+        onClearAll={() => undefined}
+        onStatus={() => undefined}
+      />,
+    );
+
+    const pasteButtons = screen.getAllByRole("button", { name: "Einfügen" }) as HTMLButtonElement[];
+    expect(pasteButtons).toHaveLength(2);
+    expect(pasteButtons[0].disabled).toBe(false);
+    expect(pasteButtons[1].disabled).toBe(false);
+
+    fireEvent.click(pasteButtons[0]);
+    expect(onPaste).toHaveBeenNthCalledWith(1, "Erstes gespeichertes Diktat");
+
+    fireEvent.click(pasteButtons[1]);
+    expect(onPaste).toHaveBeenNthCalledWith(2, "Second saved dictation");
+  });
+});
