@@ -172,6 +172,15 @@ describe("recording sound", () => {
   });
 });
 
+describe("auto copy", () => {
+  it("round-trips autoCopyEnabled and falls back to false for a wrong type", () => {
+    const enabled = imported(buildSettingsExport({ ...DEFAULT_SETTINGS, autoCopyEnabled: true }));
+    expect(enabled.settings.autoCopyEnabled).toBe(true);
+    const wrong = imported(wrap({ autoCopyEnabled: "yes" }));
+    expect(wrong.settings.autoCopyEnabled).toBe(false);
+  });
+});
+
 describe("overlay placement", () => {
   it("round-trips overlayPlacement and falls back to activeWindow for invalid values", () => {
     const remembered = imported(

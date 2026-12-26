@@ -63,6 +63,19 @@ describe("loadSettings", () => {
     expect(loadSettings(fakeStorage({})).insertAtCursorEnabled).toBe(false);
   });
 
+  it("defaults auto-copy to false, persists true, and falls back for non-boolean values", () => {
+    expect(DEFAULT_SETTINGS.autoCopyEnabled).toBe(false);
+    expect(loadSettings(fakeStorage({})).autoCopyEnabled).toBe(false);
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ autoCopyEnabled: true }) }))
+        .autoCopyEnabled,
+    ).toBe(true);
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ autoCopyEnabled: "yes" }) }))
+        .autoCopyEnabled,
+    ).toBe(false);
+  });
+
   it("falls back to 5 minutes for an invalid text model idle time", () => {
     const storage = fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ textModelIdleMinutes: 7 }) });
     expect(loadSettings(storage).textModelIdleMinutes).toBe(5);

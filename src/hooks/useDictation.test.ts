@@ -3,12 +3,13 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, type Settings } from "../settings";
 
-const { invokeMock } = vi.hoisted(() => ({
+const { invokeMock, writeTextMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(async (command: string) => {
     if (command === "transcribe_local") return { text: "Hallo Welt", language: "de" };
     if (command === "learned_correction_rules") return [];
     return undefined;
   }),
+  writeTextMock: vi.fn<(_text: string) => Promise<void>>().mockResolvedValue(undefined),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
@@ -18,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   readText: vi.fn().mockResolvedValue(""),
-  writeText: vi.fn().mockResolvedValue(undefined),
+  writeText: writeTextMock,
   clear: vi.fn().mockResolvedValue(undefined),
 }));
 // Real microphone capture needs a native device, so the recorder itself is the only stand-in: everything
@@ -41,7 +42,7 @@ vi.mock("../audio", async (importOriginal) => {
 });
 
 // Imported after the mocks above so `useDictation` picks up the mocked `../audio` and Tauri modules.
-const { useDictation, scheduleRecordingLimit } = await import("./useDictation");
+const { useDictation, scheduleRecordingLimit, shouldAutoCopy } = await import("./useDictation");
 
 describe("scheduleRecordingLimit", () => {
   afterEach(() => {
@@ -78,16 +79,22 @@ function testSettings(overrides: Partial<Settings>): Settings {
   return { ...DEFAULT_SETTINGS, recordingSoundEnabled: false, ...overrides };
 }
 
-function renderDictation(settings: Settings) {
+function renderDictation(
+  settings: Settings,
+  options: {
+    systemStatus?: { accessibilityGranted: boolean } | null;
+    setStatus?: (value: string | ((prev: string) => string)) => void;
+  } = {},
+) {
   return renderHook(() =>
     useDictation({
       settings,
-      systemStatus: null,
+      systemStatus: options.systemStatus ?? null,
       activeMemory: null,
       microphonePermission: "granted",
       onboarding: false,
       recordingCommand: false,
-      setStatus: () => undefined,
+      setStatus: options.setStatus ?? (() => undefined),
       addHistoryItem: () => undefined,
       retainCorrection: () => undefined,
       setCorrectionBaseline: () => undefined,
@@ -166,5 +173,80 @@ describe("useDictation maximum recording length", () => {
     await act(async () => {
       await result.current.stop();
     });
+  });
+});
+
+describe("shouldAutoCopy", () => {
+  it("returns true only when auto-paste did not run and auto-copy is enabled", () => {
+    expect(shouldAutoCopy(false, true)).toBe(true);
+    expect(shouldAutoCopy(false, false)).toBe(false);
+    expect(shouldAutoCopy(true, true)).toBe(false);
+    expect(shouldAutoCopy(true, false)).toBe(false);
+  });
+});
+
+describe("useDictation auto-copy", () => {
+  afterEach(() => {
+    cleanup();
+    invokeMock.mockClear();
+    writeTextMock.mockReset();
+    writeTextMock.mockResolvedValue(undefined);
+  });
+
+  it("copies the polished text when auto-paste is skipped and auto-copy is on", async () => {
+    const statuses: string[] = [];
+    const settings = testSettings({ autoPasteEnabled: false, autoCopyEnabled: true });
+    const { result } = renderDictation(settings, {
+      setStatus: (value) => {
+        if (typeof value === "string") statuses.push(value);
+      },
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await act(async () => {
+      await result.current.stop();
+    });
+
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    expect(writeTextMock).toHaveBeenCalledWith(result.current.text);
+    expect(statuses).toContain("Fertig — in die Zwischenablage kopiert");
+  });
+
+  it("does not copy to the clipboard when auto-copy is off", async () => {
+    const settings = testSettings({ autoPasteEnabled: false, autoCopyEnabled: false });
+    const { result } = renderDictation(settings);
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await act(async () => {
+      await result.current.stop();
+    });
+
+    expect(writeTextMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the no-paste status when writing to the clipboard fails", async () => {
+    writeTextMock.mockRejectedValueOnce(new Error("clipboard denied"));
+    const statuses: string[] = [];
+    const settings = testSettings({ autoPasteEnabled: false, autoCopyEnabled: true });
+    const { result } = renderDictation(settings, {
+      setStatus: (value) => {
+        if (typeof value === "string") statuses.push(value);
+      },
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await act(async () => {
+      await result.current.stop();
+    });
+
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    expect(statuses).toContain("Fertig — nur auf diesem Gerät verarbeitet");
+    expect(statuses).not.toContain("Fertig — in die Zwischenablage kopiert");
   });
 });

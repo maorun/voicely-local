@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Copy the dictation to the clipboard automatically when auto-paste is off
-
-- **Rank:** Feature model. Total 29/40 (dictation 7, privacy 8, harmony 8, safety 6). Effort S. Estimate.
-- **Area:** feature, paste, settings.
-- **Location:** `src/settings.ts`, `src/settingsTransfer.ts`, `src/views/SettingsView.tsx`, `src/hooks/useDictation.ts`, `src/settings.test.ts`.
-- **Problem:** Users without Accessibility permission or with auto-paste off must open the main window and click "Kopieren" after every dictation.
-- **Goal:** Add an optional setting "Fertiges Diktat automatisch kopieren" (off by default). When auto-paste does not run and this setting is on, copy the polished text to the clipboard automatically and show a status message.
-- **Acceptance test:** Unit tests in `src/settings.test.ts` and `src/hooks/useDictation.test.ts` verify the setting defaults to `false`, persists cleanly and copies the text when auto-paste is skipped.
-
 ### Re-apply deterministic text cleanup when tone or processing level changes
 
 - **Rank:** Feature model. Total 28/40 (dictation 7, privacy 9, harmony 7, safety 5). Effort S. Estimate.

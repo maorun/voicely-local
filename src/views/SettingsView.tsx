@@ -206,6 +206,18 @@ export default function SettingsView({
         <label className="wifi-only">
           <input
             type="checkbox"
+            checked={settings.autoCopyEnabled}
+            onChange={(event) => update("autoCopyEnabled", event.target.checked)}
+          />{" "}
+          Fertiges Diktat automatisch kopieren{" "}
+          <span>
+            Kopiert den fertigen Text nach einem Diktat automatisch in die Zwischenablage, wenn
+            „Automatisch in aktive App einfügen“ nicht ausgeführt wird.
+          </span>
+        </label>
+        <label className="wifi-only">
+          <input
+            type="checkbox"
             checked={settings.insertAtCursorEnabled}
             onChange={(event) => update("insertAtCursorEnabled", event.target.checked)}
           />{" "}
