@@ -87,6 +87,50 @@ describe("convertGermanNumbers", () => {
     expect(convertGermanNumbers("Die Dreizehnjährige kommt")).toBe("Die Dreizehnjährige kommt");
     expect(convertGermanNumbers("Er ist eins mit sich")).toBe("Er ist eins mit sich");
   });
+
+  it("formats spoken and numeric German percentages", () => {
+    expect(convertGermanNumbers("fünf Prozent")).toBe("5 %");
+    expect(convertGermanNumbers("zwanzig Prozent")).toBe("20 %");
+    expect(convertGermanNumbers("fünfundzwanzig Prozent")).toBe("25 %");
+    expect(convertGermanNumbers("hundert Prozent")).toBe("100 %");
+    expect(convertGermanNumbers("ein Prozent")).toBe("1 %");
+    expect(convertGermanNumbers("null Prozent")).toBe("0 %");
+    expect(convertGermanNumbers("20 Prozent")).toBe("20 %");
+    expect(convertGermanNumbers("2,5 Prozent")).toBe("2,5 %");
+    expect(convertGermanNumbers("Rabatt von zwanzig Prozent.")).toBe("Rabatt von 20 %.");
+  });
+
+  it("keeps percentage compounds and non-numeric words unchanged", () => {
+    expect(convertGermanNumbers("zwanzig Prozentpunkte")).toBe("20 Prozentpunkte");
+    expect(convertGermanNumbers("fünf Prozentpunkte")).toBe("fünf Prozentpunkte");
+    expect(convertGermanNumbers("constructor Prozent")).toBe("constructor Prozent");
+    expect(convertGermanNumbers("100-Prozent")).toBe("100-Prozent");
+    expect(convertGermanNumbers("zwanzig\nProzent")).toBe("20\nProzent");
+  });
+
+  it("formats spoken German ordinal dates before month names", () => {
+    expect(convertGermanNumbers("am fünfzehnten März")).toBe("am 15. März");
+    expect(convertGermanNumbers("der erste Mai")).toBe("der 1. Mai");
+    expect(convertGermanNumbers("dritter Oktober")).toBe("3. Oktober");
+    expect(convertGermanNumbers("einunddreißigster Dezember")).toBe("31. Dezember");
+    expect(convertGermanNumbers("am einunddreissigsten Dezember")).toBe("am 31. Dezember");
+    expect(convertGermanNumbers("am siebten Juli")).toBe("am 7. Juli");
+    expect(convertGermanNumbers("am siebenten Juli")).toBe("am 7. Juli");
+    expect(convertGermanNumbers("am achten August")).toBe("am 8. August");
+    expect(convertGermanNumbers("am zwanzigsten Februar")).toBe("am 20. Februar");
+    expect(convertGermanNumbers("am dreißigsten November")).toBe("am 30. November");
+    expect(convertGermanNumbers("vom zweiten Januar bis vierten April")).toBe(
+      "vom 2. Januar bis 4. April",
+    );
+  });
+
+  it("ignores out-of-range ordinals and non-date phrases", () => {
+    expect(convertGermanNumbers("am zweiunddreißigsten März")).toBe("am zweiunddreißigsten März");
+    expect(convertGermanNumbers("der erste Versuch")).toBe("der erste Versuch");
+    expect(convertGermanNumbers("im schönen März")).toBe("im schönen März");
+    expect(convertGermanNumbers("der erste Maiwoche")).toBe("der erste Maiwoche");
+    expect(convertGermanNumbers("am fünfzehnten\nMärz")).toBe("am fünfzehnten\nMärz");
+  });
 });
 
 describe("polishTranscript numbers", () => {
@@ -94,6 +138,8 @@ describe("polishTranscript numbers", () => {
     for (const level of ["standard", "strong"] as const) {
       expect(polishTranscript("dreiundzwanzig Euro", "neutral", level, "")).toBe("23 Euro.");
       expect(polishTranscript("um zwölf Uhr dreißig", "neutral", level, "")).toBe("Um 12:30 Uhr.");
+      expect(polishTranscript("zwanzig Prozent", "neutral", level, "")).toBe("20 %.");
+      expect(polishTranscript("am fünfzehnten März", "neutral", level, "")).toBe("Am 15. März.");
       expect(polishTranscript("Ich habe zwei Fragen", "neutral", level, "")).toBe(
         "Ich habe zwei Fragen.",
       );
@@ -116,11 +162,22 @@ describe("polishTranscript numbers", () => {
     expect(polishTranscript("dreiundzwanzig Euro", "neutral", "light", "")).toBe(
       "Dreiundzwanzig Euro.",
     );
+    expect(polishTranscript("zwanzig Prozent", "neutral", "light", "")).toBe("Zwanzig Prozent.");
+    expect(polishTranscript("20 Prozent", "neutral", "light", "")).toBe("20 Prozent.");
+    expect(polishTranscript("am fünfzehnten März", "neutral", "light", "")).toBe(
+      "Am fünfzehnten März.",
+    );
   });
 
   it("does not convert German numbers for English", () => {
     expect(polishTranscript("dreiundzwanzig euro", "neutral", "standard", "", "en")).toBe(
       "Dreiundzwanzig euro.",
+    );
+    expect(polishTranscript("zwanzig Prozent", "neutral", "standard", "", "en")).toBe(
+      "Zwanzig Prozent.",
+    );
+    expect(polishTranscript("am fünfzehnten März", "neutral", "standard", "", "en")).toBe(
+      "Am fünfzehnten März.",
     );
   });
 });

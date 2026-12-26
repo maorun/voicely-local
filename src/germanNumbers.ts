@@ -124,10 +124,69 @@ export function parseGermanNumber(input: string): number | null {
   return below === null ? null : thousands * 1000 + below;
 }
 
+const germanMonths = [
+  "Januar",
+  "Februar",
+  "März",
+  "April",
+  "Mai",
+  "Juni",
+  "Juli",
+  "August",
+  "September",
+  "Oktober",
+  "November",
+  "Dezember",
+];
+
+const ordinalDayStems = new Map<string, number>(
+  Object.entries({
+    erst: 1,
+    zweit: 2,
+    zwot: 2,
+    dritt: 3,
+    viert: 4,
+    fünft: 5,
+    sechst: 6,
+    siebt: 7,
+    siebent: 7,
+    acht: 8,
+    neunt: 9,
+    zehnt: 10,
+    elft: 11,
+    zwölft: 12,
+    dreizehnt: 13,
+    vierzehnt: 14,
+    fünfzehnt: 15,
+    sechzehnt: 16,
+    siebzehnt: 17,
+    achtzehnt: 18,
+    neunzehnt: 19,
+  }),
+);
+
+/** Parses a spoken German ordinal day (1st to 31st), for example "fünfzehnten" or "erster", or returns null. */
+function parseGermanOrdinalDay(input: string): number | null {
+  const match = /^(.*)(?:e[rnms]?)$/u.exec(input.toLowerCase());
+  if (!match) return null;
+  const stem = match[1];
+  const low = ordinalDayStems.get(stem);
+  if (low !== undefined) return low;
+  if (!stem.endsWith("st")) return null;
+  const high = parseBelow100(stem.slice(0, -2));
+  return high !== null && high >= 20 && high <= 31 ? high : null;
+}
+
 const unitPattern = unitWords.join("|");
+const monthPattern = germanMonths.join("|");
 
 const timePattern = new RegExp(
   `${boundaryBefore}(${word})(\\s+)(uhr)${boundaryAfter}(\\s+${word}${boundaryAfter}(?!\\s+(?:${unitWords.join("|")})${boundaryAfter}))?`,
+  "giu",
+);
+
+const datePattern = new RegExp(
+  `${boundaryBefore}(${word})([ \\t]+)(${monthPattern})${boundaryAfter}`,
   "giu",
 );
 
@@ -136,9 +195,15 @@ const numberPattern = new RegExp(
   "giu",
 );
 
+const percentPattern = new RegExp(
+  `${boundaryBefore}(null|\\d+(?:[.,]\\d+)?)[ \\t]+prozent${boundaryAfter}`,
+  "giu",
+);
+
 /**
  * Replaces German number words with digits. A number from 13 to 999 999 always becomes digits. A number from 1 to
- * 12 becomes digits only before a unit, a time or a currency. "zwölf Uhr dreißig" becomes "12:30 Uhr".
+ * 12 becomes digits only before a unit, a time or a currency. "zwölf Uhr dreißig" becomes "12:30 Uhr",
+ * "am fünfzehnten März" becomes "am 15. März", and "zwanzig Prozent" becomes "20 %".
  */
 export function convertGermanNumbers(text: string): string {
   const withTimes = text.replace(
@@ -153,13 +218,27 @@ export function convertGermanNumbers(text: string): string {
       return `${hour}${space}${uhr}${tail ?? ""}`;
     },
   );
-  return withTimes.replace(numberPattern, (match, candidate: string, unit: string | undefined) => {
-    const value = parseGermanNumber(candidate);
-    if (value === null) return match;
-    if (value < 13 && !unit) return match;
-    // A bare "hundert" or "tausend" is often idiomatic, as in "tausend Dank". It needs a unit like 1 to 12.
-    const lower = candidate.toLowerCase();
-    if ((lower === "hundert" || lower === "tausend") && !unit) return match;
-    return `${value}${unit ?? ""}`;
-  });
+  const withDates = withTimes.replace(
+    datePattern,
+    (match, ordinalWord: string, space: string, month: string) => {
+      const day = parseGermanOrdinalDay(ordinalWord);
+      return day === null ? match : `${day}.${space}${month}`;
+    },
+  );
+  const withNumbers = withDates.replace(
+    numberPattern,
+    (match, candidate: string, unit: string | undefined) => {
+      const value = parseGermanNumber(candidate);
+      if (value === null) return match;
+      if (value < 13 && !unit) return match;
+      // A bare "hundert" or "tausend" is often idiomatic, as in "tausend Dank". It needs a unit like 1 to 12.
+      const lower = candidate.toLowerCase();
+      if ((lower === "hundert" || lower === "tausend") && !unit) return match;
+      return `${value}${unit ?? ""}`;
+    },
+  );
+  return withNumbers.replace(
+    percentPattern,
+    (_match, amount: string) => `${amount.toLowerCase() === "null" ? "0" : amount} %`,
+  );
 }

@@ -630,13 +630,16 @@ function questionPatternsFor(rules: LanguageRules) {
   return patterns;
 }
 
+const sentenceSplitPattern =
+  /(?:(?<=[!?])|(?<=\.)(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)(?![\p{L}\p{N}_]))|(?<!(?:^|[^\p{L}\p{N}])\d{1,2}\.)(?<=\.))\s+|\n/iu;
+
 /** Adds the end mark to each sentence. `rules` is null at the light level, which disables the question rule. */
 function finishSentences(text: string, rules: LanguageRules | null) {
   const { question, statement } = rules
     ? questionPatternsFor(rules)
     : { question: null, statement: null };
   const paragraphs = text.split(/\n{2,}/).map((paragraph) => {
-    const sentences = paragraph.split(/(?<=[.!?])\s+|\n/).map((part) => {
+    const sentences = paragraph.split(sentenceSplitPattern).map((part) => {
       const value = part.trim();
       if (!value) return "";
       const capped = value.replace(/^(\p{Ll})/u, (letter) => letter.toUpperCase());
