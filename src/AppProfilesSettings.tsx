@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   normalizeAppName,
   PROFILE_AUTO_PASTE,
@@ -56,6 +57,33 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
   const [draft, setDraft] = useState<AppProfile>(emptyDraft);
   const [editingApp, setEditingApp] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [runningApps, setRunningApps] = useState<string[]>([]);
+  const [loadingApps, setLoadingApps] = useState(false);
+  const mountedRef = useRef(true);
+  const loadRunningApps = useCallback(async () => {
+    setLoadingApps(true);
+    try {
+      const apps = await invoke<string[]>("list_running_applications");
+      if (mountedRef.current) {
+        setRunningApps(Array.isArray(apps) ? apps : []);
+      }
+    } catch {
+      if (mountedRef.current) {
+        setRunningApps([]);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setLoadingApps(false);
+      }
+    }
+  }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    void loadRunningApps();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [loadRunningApps]);
   function startEdit(profile: AppProfile) {
     setEditingApp(profile.app);
     setDraft(profileToDraft(profile));
@@ -129,6 +157,7 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
         <label>
           App-Name
           <input
+            list="running-app-names"
             value={draft.app}
             maxLength={100}
             onChange={(event) => setDraft({ ...draft, app: event.target.value })}
@@ -137,7 +166,35 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
               if (event.key === "Enter") save();
             }}
           />
+          <datalist id="running-app-names">
+            {runningApps.map((app) => (
+              <option key={app} value={app} />
+            ))}
+          </datalist>
         </label>
+        {runningApps.length > 0 && (
+          <label>
+            Laufende App wählen
+            <select
+              value={runningApps.includes(draft.app) ? draft.app : ""}
+              onChange={(event) => {
+                if (event.target.value) {
+                  setDraft({ ...draft, app: event.target.value });
+                }
+              }}
+            >
+              <option value="">— Laufende App wählen —</option>
+              {runningApps.map((app) => (
+                <option key={app} value={app}>
+                  {app}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button type="button" onClick={() => void loadRunningApps()} disabled={loadingApps}>
+          {loadingApps ? "Laufende Apps …" : "Laufende Apps aktualisieren"}
+        </button>
         <label>
           Ton
           <select

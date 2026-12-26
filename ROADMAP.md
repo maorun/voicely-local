@@ -45,15 +45,6 @@ No open entry.
 - **Goal:** Add deterministic list markers for German ("Stichpunkt", "nächster Punkt") and English ("bullet point", "next bullet") that format each item on a new line prefixed with `- `, at standard and strong levels.
 - **Acceptance test:** Unit tests in `src/text.test.ts` convert "Stichpunkt Milch nächster Punkt Brot" to `- Milch\n- Brot` and "bullet point milk next bullet bread" to `- Milk\n- Bread`.
 
-### Pick a running macOS app when creating an app profile
-
-- **Rank:** Feature model. Total 27/40 (dictation 6, privacy 8, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** feature, settings, ui.
-- **Location:** `src-tauri/src/paste.rs`, `src-tauri/src/lib.rs`, `src/AppProfilesSettings.tsx`, `src/appProfiles.test.ts`.
-- **Problem:** Creating an app profile requires typing the exact macOS process name by hand. A small mismatch (for example "Visual Studio Code" instead of "Code") prevents the profile from matching.
-- **Goal:** Add a local Tauri command `list_running_applications` using `lsappinfo` (no Automation permission needed) and a dropdown or datalist in `AppProfilesSettings.tsx` so the user can pick a running app name with one click while still allowing manual entry.
-- **Acceptance test:** A Rust unit test in `src-tauri/src/paste.rs` parses sample `lsappinfo` process-list output into sorted unique application names without duplicates or empty entries.
-
 ### Add a local dictation training mode with guided practice rounds
 
 - **Rank:** Feature model. Total 27/40 (dictation 8, privacy 9, harmony 6, safety 4). Effort M. Estimate.

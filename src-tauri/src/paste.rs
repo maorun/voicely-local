@@ -107,6 +107,24 @@ pub(crate) fn frontmost_application_name() -> Option<String> {
     }
 }
 
+#[tauri::command(async)]
+pub(crate) fn list_running_applications() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("lsappinfo")
+            .arg("list")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| parse_lsappinfo_running_apps(&String::from_utf8_lossy(&output.stdout)))
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
 /// Accepts a paste target only when it is an absolute local `.app` path that the user listed as an app command.
 /// The WebView supplies the allowlist, so this check has the same trust model as `execute_voice_command`: it blocks
 /// stale or malformed settings and non-bundle paths, not a compromised WebView.
@@ -159,6 +177,44 @@ fn lsappinfo_application_name(output: &str) -> Option<String> {
     let name = lsappinfo_value(output, "");
     let trimmed = name.trim();
     if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+}
+
+/// Parses sorted, unique application names from `lsappinfo list` output.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_lsappinfo_running_apps(output: &str) -> Vec<String> {
+    let mut apps: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for line in output.lines() {
+        let trimmed = line.trim_start();
+        let Some((prefix, rest)) = trimmed.split_once(')') else {
+            continue;
+        };
+        if prefix.is_empty() || !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let rest = rest.trim_start();
+        let Some(after_quote) = rest.strip_prefix('"') else {
+            continue;
+        };
+        let Some((raw_name, _)) = after_quote.split_once('"') else {
+            continue;
+        };
+        let name = raw_name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if seen.insert(name.to_lowercase()) {
+            apps.push(name.to_string());
+        }
+    }
+
+    apps.sort_by(|left, right| {
+        left.to_lowercase()
+            .cmp(&right.to_lowercase())
+            .then_with(|| left.cmp(right))
+    });
+    apps
 }
 
 /// Reads the frontmost app through `lsappinfo`, which needs no Automation permission, unlike System Events.
@@ -340,6 +396,32 @@ mod tests {
         assert_eq!(lsappinfo_application_name(""), None);
         assert_eq!(lsappinfo_application_name("   \n"), None);
         assert_eq!(lsappinfo_application_name("[ NULL ] ASN:0x0-0x6a06a: (in front)"), None);
+    }
+
+    #[test]
+    fn parse_lsappinfo_running_apps_returns_sorted_unique_names() {
+        let sample = r#"
+1) "Slack" ASN:0x0-0x1001:
+    bundleID="com.tinyspeck.slackmacgap"
+    bundle path="/Applications/Slack.app"
+2) "Code" ASN:0x0-0x2002: (in front)
+    bundleID="com.microsoft.VSCode"
+    bundle path="/Applications/Visual Studio Code (1).app"
+3) [ NULL ] ASN:0x0-0x3003:
+    bundleID=[ NULL ]
+4) "" ASN:0x0-0x4004:
+5) "   " ASN:0x0-0x5005:
+6) "Mail" ASN:0x0-0x6006:
+    bundleID="com.apple.mail"
+7) "mail" ASN:0x0-0x7007:
+8) "iTerm2" ASN:0x0-0x8008:
+"#;
+        assert_eq!(
+            parse_lsappinfo_running_apps(sample),
+            vec!["Code", "iTerm2", "Mail", "Slack"]
+        );
+        assert!(parse_lsappinfo_running_apps("").is_empty());
+        assert!(parse_lsappinfo_running_apps("    bundleID=\"com.apple.mail\"\n").is_empty());
     }
 
     #[test]
