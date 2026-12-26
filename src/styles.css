@@ -1,5 +1,5 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap");
-/* Colors live in custom properties. The light set is the default. The dark set follows the macOS appearance. */
+/* Colors live in custom properties. The light set is the default. The dark set follows the macOS appearance or an explicit data-theme override. */
 :root {
   color-scheme: light dark;
   --bg: #f4f3ee;
@@ -57,8 +57,66 @@
   color: var(--text);
   background: var(--bg);
 }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11120f;
+  --bg-glow: #273025;
+  --bg-glow-strong: #2d3a24;
+  --text: #f3f1eb;
+  --text-body: #dce1d6;
+  --text-soft: #bfc4b9;
+  --muted: #a6ad9e;
+  --subtle: #8e9689;
+  --surface-card: #1b1d19;
+  --surface-sunken: #171914;
+  --surface-field: #262923;
+  --surface-item: #20221e;
+  --well: #141612;
+  --border: #30342d;
+  --border-strong: #4a4f45;
+  --dot-off: #444a42;
+  --meter-off: #455044;
+  --accent-text: #c9fb58;
+  --accent-line: #c9fb58;
+  --accent-fill: #c9fb58;
+  --accent-hover: #e8ff9f;
+  --on-accent: #11120f;
+  --accent-surface: #273021;
+  --accent-tint: #20251c;
+  --accent-border: #a0cd45;
+  --accent-border-soft: #3e4839;
+  --accent-ring: #c9fb5814;
+  --accent-ring-strong: #c9fb5822;
+  --accent-wash: #c9fb5812;
+  --accent-glow: #c9fb5888;
+  --accent-glow-soft: #c9fb5877;
+  --danger-accent: #ff765f;
+  --danger-text: #ffad9e;
+  --danger-fill: #ff765f;
+  --on-danger: #11120f;
+  --danger-bg: #33211d;
+  --danger-bg-hover: #422720;
+  --danger-border: #65453d;
+  --danger-ring: #ff765f22;
+  --danger-ring-soft: #ff765f14;
+  --toast-bg: #22301a;
+  --toast-border: #7fae2d;
+  --toast-text: #e9f5d5;
+  --toast-sub: #b6c9a2;
+  --inverse-bg: #e7ebe1;
+  --inverse-text: #161813;
+  --overlay-bg: rgba(23, 25, 20, 0.96);
+  --backdrop: #0c0d0bd9;
+  --shadow-toast: rgba(0, 0, 0, 0.45);
+  --shadow-overlay: #0008;
+  --shadow-onboarding: #0009;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #11120f;
     --bg-glow: #273025;
     --bg-glow-strong: #2d3a24;

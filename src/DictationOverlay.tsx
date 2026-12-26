@@ -13,9 +13,15 @@ import {
   type DictationPhaseEvent,
   type DictationSilenceCountdownEvent,
 } from "./dictationPhase";
+import {
+  APPEARANCE_EVENT,
+  applyAppearance,
+  isAppearanceMode,
+  type AppearanceEvent,
+} from "./appearance";
 import { isCancelKey } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
-import type { RecordingMode } from "./settings";
+import { loadSettings, type RecordingMode } from "./settings";
 
 type LevelEvent = { level: number };
 const thresholds = [0.05, 0.12, 0.2, 0.3, 0.42, 0.55, 0.7, 0.84];
@@ -45,6 +51,19 @@ export default function DictationOverlay() {
       document.body.classList.remove("overlay-body");
       unlisten();
     };
+  }, []);
+  useEffect(() => {
+    try {
+      applyAppearance(loadSettings().appearance);
+    } catch {
+      applyAppearance("system");
+    }
+    return disposeWhenUnmounted(
+      listen<AppearanceEvent>(APPEARANCE_EVENT, (event) => {
+        const next = event.payload?.appearance;
+        if (isAppearanceMode(next)) applyAppearance(next);
+      }),
+    );
   }, []);
   useEffect(() => {
     // The overlay window outlives a single dictation, so every phase change must reset

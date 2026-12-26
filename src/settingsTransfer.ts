@@ -1,6 +1,8 @@
 import { PROFILE_LANGUAGES, PROFILE_LEVELS, PROFILE_TONES, sanitizeProfiles } from "./appProfiles";
 import type { AudioProcessing } from "./audio";
 import {
+  APPEARANCE_MODES,
+  type AppearanceMode,
   DEFAULT_SETTINGS,
   type CustomAppCommand,
   type MaxRecordingMinutes,
@@ -65,6 +67,7 @@ export const TRANSFER_KEYS = [
   "whisperVocabulary",
   "userActions",
   "overlayPlacement",
+  "appearance",
 ] as const satisfies readonly (keyof Settings)[];
 
 export type TransferKey = (typeof TRANSFER_KEYS)[number];
@@ -206,6 +209,7 @@ export function parseSettingsImport(text: string): SettingsImportResult {
     overlayPlacement:
       oneOf<OverlayPlacement>(raw.overlayPlacement, OVERLAY_PLACEMENTS) ??
       defaults.overlayPlacement,
+    appearance: oneOf<AppearanceMode>(raw.appearance, APPEARANCE_MODES) ?? defaults.appearance,
   };
   const known = new Set<string>(TRANSFER_KEYS);
   const ignored = Object.keys(raw).filter((key) => !known.has(key));
