@@ -495,6 +495,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     button.dispatchEvent(mouseDown);
     expect(mouseDown.defaultPrevented).toBe(true);
+    fireEvent.mouseUp(button);
 
     fireEvent.click(button);
     expect(onAddVocabularyTerm).toHaveBeenCalledTimes(1);
