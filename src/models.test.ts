@@ -3,6 +3,7 @@ import {
   downloadPercent,
   formatBytes,
   interruptedDownloads,
+  totalModelStorageBytes,
   unloadTextModel,
   unloadWhisperModel,
   type TextModel,
@@ -12,6 +13,43 @@ describe("formatBytes", () => {
   it("formats bytes as gigabytes with two decimals", () => {
     expect(formatBytes(0)).toBe("0.00 GB");
     expect(formatBytes(2_345_000_000)).toBe("2.35 GB");
+  });
+});
+
+describe("totalModelStorageBytes", () => {
+  it("returns 0 when no optional models are installed or partially downloaded", () => {
+    expect(totalModelStorageBytes([], [])).toBe(0);
+    expect(
+      totalModelStorageBytes(
+        [{ installedBytes: 0, partialBytes: 0 }],
+        [{ installedBytes: 0, partialBytes: 0 }],
+      ),
+    ).toBe(0);
+  });
+
+  it("sums installed and partial bytes across Whisper and text model lists", () => {
+    const whisper = [
+      { installedBytes: 500_000_000, partialBytes: 0 },
+      { installedBytes: 0, partialBytes: 120_000_000 },
+    ];
+    const text = [
+      { installedBytes: 1_500_000_000, partialBytes: 0 },
+      { installedBytes: 250_000_000, partialBytes: 80_000_000 },
+    ];
+    expect(totalModelStorageBytes(whisper, text)).toBe(2_450_000_000);
+  });
+
+  it("ignores undefined, negative, NaN and infinite byte values", () => {
+    const whisper = [
+      { installedBytes: undefined, partialBytes: -100 },
+      { installedBytes: Number.NaN, partialBytes: Number.POSITIVE_INFINITY },
+      { installedBytes: 300_000_000 },
+    ];
+    const text = [
+      { installedBytes: Number.NEGATIVE_INFINITY, partialBytes: Number.NaN },
+      { partialBytes: 50_000_000 },
+    ];
+    expect(totalModelStorageBytes(whisper, text)).toBe(350_000_000);
   });
 });
 

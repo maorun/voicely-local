@@ -40,15 +40,6 @@ No open entry.
 - **Goal:** When the user selects a single short term (1 to 64 characters) in the editor textarea, show a compact "+ Vokabular" button that calls `addTerm` and shows a confirmation status.
 - **Acceptance test:** Component tests in `src/views/WorkspaceView.test.tsx` verify the button appears only for a valid non-empty selection and calls the vocabulary handler with the selected text.
 
-### Show total local model storage usage in the model manager
-
-- **Rank:** Feature model. Total 24/40 (dictation 3, privacy 9, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** whisper, llm, ui.
-- **Location:** `src/models.ts`, `src/views/ModelManager.tsx`, `src/models.test.ts`.
-- **Problem:** Users with multiple downloaded Whisper and Qwen models plus `.part` files cannot see the combined local disk space used without adding up each row manually.
-- **Goal:** Add a pure helper `totalModelStorageBytes(whisperModels, textModels)` in `src/models.ts` summing installed and partial bytes, and show the total formatted size at the top of `ModelManager.tsx`.
-- **Acceptance test:** Unit tests in `src/models.test.ts` sum installed and partial bytes across both model lists and return `0` when no optional models are installed.
-
 ### Configure the recording start and stop tone volume
 
 - **Rank:** Feature model. Total 24/40 (dictation 4, privacy 9, harmony 6, safety 5). Effort S. Estimate.

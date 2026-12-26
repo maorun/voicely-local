@@ -13,9 +13,34 @@ export type TextModel = {
 /** Payload of the `model-download-progress` event. */
 export type DownloadProgress = { modelId: string; downloadedBytes: number; totalBytes?: number };
 
+/** Minimal model entry fields used to compute total local model storage usage. */
+export type ModelStorageLike = {
+  installedBytes?: number;
+  partialBytes?: number;
+};
+
 /** Formats a byte count in gigabytes for the model list. */
 export function formatBytes(bytes: number) {
   return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+}
+
+/** Sums positive finite installed and partial byte counts across Whisper and text models. */
+export function totalModelStorageBytes(
+  whisperModels: readonly ModelStorageLike[],
+  textModels: readonly ModelStorageLike[],
+): number {
+  let total = 0;
+  for (const model of [...whisperModels, ...textModels]) {
+    const installed = model.installedBytes;
+    if (typeof installed === "number" && Number.isFinite(installed) && installed > 0) {
+      total += installed;
+    }
+    const partial = model.partialBytes;
+    if (typeof partial === "number" && Number.isFinite(partial) && partial > 0) {
+      total += partial;
+    }
+  }
+  return total;
 }
 
 /** Returns the download percentage (0–100), or undefined while the total size is unknown. */
