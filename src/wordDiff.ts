@@ -43,15 +43,10 @@ export function diffWords(before: string, after: string): DiffToken[] {
     suffixLen += 1;
   }
 
-  const prefix: DiffToken[] = beforeTokens
-    .slice(0, prefixLen)
-    .map((text) => ({ kind: "equal", text }));
-  const suffix: DiffToken[] =
-    suffixLen > 0
-      ? beforeTokens
-          .slice(beforeTokens.length - suffixLen)
-          .map((text) => ({ kind: "equal", text }))
-      : [];
+  const equalToken = (text: string): DiffToken => ({ kind: "equal", text });
+  const prefix = beforeTokens.slice(0, prefixLen).map(equalToken);
+  const suffix =
+    suffixLen > 0 ? beforeTokens.slice(beforeTokens.length - suffixLen).map(equalToken) : [];
 
   const a = beforeTokens.slice(prefixLen, beforeTokens.length - suffixLen);
   const b = afterTokens.slice(prefixLen, afterTokens.length - suffixLen);
