@@ -976,6 +976,7 @@ export function useDictation({
     cancelRewrite,
     canUndoRewrite: !busy && !recording && undoVisible(rewriteUndo),
     rewriteUndoCount: !busy && !recording ? undoCount(rewriteUndo) : 0,
+    rewriteUndoBefore: !busy && !recording ? undoRestoreText(rewriteUndo) : null,
     undoRewrite,
   };
 }
