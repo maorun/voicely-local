@@ -509,11 +509,11 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     fireEvent.blur(editor);
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
 
-    editor.setSelectionRange(6, 11);
+    editor.setSelectionRange(0, 5);
     fireEvent.select(editor);
     expect(screen.getByRole("button", { name: "+ Vokabular" })).toBeTruthy();
 
-    editor.setSelectionRange(6, 6);
+    editor.setSelectionRange(5, 5);
     fireEvent.select(editor);
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
   });
