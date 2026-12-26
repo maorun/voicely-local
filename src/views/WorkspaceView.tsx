@@ -4,6 +4,7 @@ import type { TextSelection } from "../insertAtCursor";
 import type { RewriteAction } from "../hooks/useDictation";
 import type { Settings, TranslationLanguage } from "../settings";
 import type { UserAction } from "../userActions";
+import { normalizeTerm } from "../vocabulary";
 
 type WorkspaceViewProps = {
   settings: Settings;
@@ -24,6 +25,7 @@ type WorkspaceViewProps = {
   toggleShortcut: () => Promise<void>;
   transcribeWavFile: () => Promise<void>;
   retainCorrection: (current: string) => void;
+  onAddVocabularyTerm: (term: string) => void;
   repolish: () => void;
   rewrite: (action: RewriteAction | UserAction) => void;
   cancelRewrite: () => void;
@@ -62,6 +64,7 @@ export default function WorkspaceView({
   toggleShortcut,
   transcribeWavFile,
   retainCorrection,
+  onAddVocabularyTerm,
   repolish,
   rewrite,
   cancelRewrite,
@@ -72,6 +75,7 @@ export default function WorkspaceView({
   copy,
 }: WorkspaceViewProps) {
   const [showRaw, setShowRaw] = useState(false);
+  const [selectedTerm, setSelectedTerm] = useState("");
   const hasRaw = raw.trim().length > 0;
 
   useEffect(() => {
@@ -92,10 +96,18 @@ export default function WorkspaceView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [text, busy, rewriting, canUndoRewrite, autoPaste, copy, undoRewrite]);
 
+  function syncSelectedTerm(target: HTMLTextAreaElement) {
+    const { selectionStart, selectionEnd, value } = target;
+    setSelectedTerm(
+      selectionEnd > selectionStart ? normalizeTerm(value.slice(selectionStart, selectionEnd)) : "",
+    );
+  }
+
   function clearEditor() {
     setText("");
     setRaw("");
     setSelection(null);
+    setSelectedTerm("");
     setShowRaw(false);
   }
 
@@ -177,16 +189,19 @@ export default function WorkspaceView({
           onChange={(e) => {
             setText(e.target.value);
             setSelection({ start: e.target.selectionStart, end: e.target.selectionEnd });
+            syncSelectedTerm(e.target);
           }}
-          onSelect={(e) =>
+          onSelect={(e) => {
             setSelection({
               start: e.currentTarget.selectionStart,
               end: e.currentTarget.selectionEnd,
-            })
-          }
+            });
+            syncSelectedTerm(e.currentTarget);
+          }}
           onBlur={(e) => {
             // A selection must not stay armed while the editor has no focus. The next dictation would replace it.
             setSelection({ start: e.target.selectionEnd, end: e.target.selectionEnd });
+            setSelectedTerm("");
             retainCorrection(e.target.value);
           }}
           placeholder="Dein aufbereiteter Text erscheint hier …"
@@ -265,6 +280,17 @@ export default function WorkspaceView({
               title="Letzte Umformulierung rückgängig machen (⇧⌘Z)"
             >
               {rewriteUndoCount > 1 ? `Rückgängig (${rewriteUndoCount})` : "Rückgängig"}
+            </button>
+          )}
+          {selectedTerm && (
+            <button
+              type="button"
+              className="add-vocabulary"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onAddVocabularyTerm(selectedTerm)}
+              title={`„${selectedTerm}“ zum Whisper-Vokabular hinzufügen`}
+            >
+              + Vokabular
             </button>
           )}
           {modelWarming && !rewriting && (

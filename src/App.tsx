@@ -33,6 +33,7 @@ import { useReleaseCheck } from "./hooks/useReleaseCheck";
 import SystemStatusView from "./views/SystemStatusView";
 import TrainingView from "./views/TrainingView";
 import WorkspaceView from "./views/WorkspaceView";
+import { addTerm } from "./vocabulary";
 
 const ONBOARDING_KEY = "voicely-onboarding-completed";
 
@@ -161,6 +162,16 @@ export default function App() {
     stop: dictation.stop,
     toggleRecording: dictation.toggleRecording,
   });
+  function addVocabularyTerm(term: string) {
+    const change = addTerm(settings.whisperVocabulary, term);
+    if (change.message) {
+      setStatus(change.message);
+      return;
+    }
+    update("whisperVocabulary", change.terms);
+    const added = change.terms[change.terms.length - 1];
+    setStatus(`„${added}“ zum Whisper-Vokabular hinzugefügt`);
+  }
   // Delete the model files and the log natively, then clear the stored data and reload. The reload shows the onboarding with default settings and an empty history.
   async function deleteAllData() {
     const error = await runDeleteAllData({
@@ -221,6 +232,7 @@ export default function App() {
         toggleShortcut={shortcutSettings.toggleShortcut}
         transcribeWavFile={dictation.transcribeWavFile}
         retainCorrection={memory.retainCorrection}
+        onAddVocabularyTerm={addVocabularyTerm}
         repolish={dictation.repolish}
         rewrite={dictation.rewrite}
         cancelRewrite={dictation.cancelRewrite}
