@@ -17,7 +17,13 @@ import {
   type Capture,
   type Recording,
 } from "../audio";
-import { applyProfile, lookupProfile, noPasteStatus, type AppProfile } from "../appProfiles";
+import {
+  applyProfile,
+  lookupProfile,
+  noPasteStatus,
+  type AppProfile,
+  type ProfileRewriteAction,
+} from "../appProfiles";
 import { createClipboardPaster } from "../clipboard";
 import { createCuePlayer, preRollStreamWanted, selectPreRoll, webAudioTone } from "../cues";
 import { cancelTarget, DictationRun, isCancelKey, rewriteOutcome } from "../cancelDictation";
@@ -95,7 +101,10 @@ export function shouldAutoCopy(autoPasteRan: boolean, autoCopyEnabled: boolean):
 type TranscriptionResponse = { text: string; language: string };
 type PickedWavFile = { wavBase64: string; durationSeconds: number; fileName: string };
 type RewriteToken = { requestId: string; token: string };
-type DictationSystemStatus = { accessibilityGranted: boolean } | null;
+type DictationSystemStatus = {
+  accessibilityGranted: boolean;
+  activeModelReady?: boolean;
+} | null;
 export type RewriteAction = "shorten" | "professional" | "email" | "bullets" | "translate";
 
 const pasteWithClipboardRestore = createClipboardPaster({
@@ -213,6 +222,7 @@ export function useDictation({
       language,
       tone,
       processing,
+      defaultRewriteAction,
     }: {
       run: DictationRun;
       wavBase64: string;
@@ -220,6 +230,7 @@ export function useDictation({
       language: Settings["language"];
       tone: Settings["tone"];
       processing: Settings["processing"];
+      defaultRewriteAction?: ProfileRewriteAction;
     }): Promise<string | null> => {
       // Only dictation gets the vocabulary prompt. The voice-command path sends none, so fixed command words stay unbiased.
       const transcriptionId = run.begin("cancel_local_transcription");
@@ -291,6 +302,33 @@ export function useDictation({
         setStatus("Keine Sprache erkannt — es wurde nichts eingefügt.");
         return null;
       }
+      if (
+        !run.cancelled &&
+        defaultRewriteAction &&
+        defaultRewriteAction !== "none" &&
+        systemStatus?.activeModelReady
+      ) {
+        const rewriteId = run.begin("cancel_local_rewrite");
+        setStatus("Wird lokal umformuliert …");
+        try {
+          const rewritten = await invoke<string>("rewrite_local", {
+            text: polished,
+            action: defaultRewriteAction,
+            targetLanguage: detectedLanguage,
+            requestId: rewriteId,
+            memory: activeMemory,
+          });
+          if (!run.cancelled && rewritten.trim()) {
+            polished = rewritten;
+          }
+        } catch (error) {
+          void invoke("log_diagnostic", {
+            message: `[profile-rewrite] failed: ${String(error).slice(0, 500)}`,
+          });
+        } finally {
+          run.end(rewriteId);
+        }
+      }
       // A cancel keeps the previous editor text and writes no history entry, no baseline and no paste.
       if (!run.commit()) return null;
       // After the commit the text changes, so a later Escape has nothing left to cancel.
@@ -330,6 +368,7 @@ export function useDictation({
       setStatus,
       settings.dictionary,
       settings.whisperVocabulary,
+      systemStatus?.activeModelReady,
     ],
   );
   const stop = useCallback(async () => {
@@ -394,6 +433,7 @@ export function useDictation({
         language: effective.language,
         tone: effective.tone,
         processing: effective.processing,
+        defaultRewriteAction: effective.defaultRewriteAction,
       });
       if (polished === null) return;
       // Hide the overlay before the paste step so it cannot take focus from the target app.

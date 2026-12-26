@@ -27,14 +27,7 @@ No open entry.
 
 ## Priority 2
 
-### Add an optional default rewrite action to each app profile
-
-- **Rank:** Feature model. Total 26/40 (dictation 7, privacy 8, harmony 6, safety 5). Effort M. Estimate.
-- **Area:** feature, llm, settings.
-- **Location:** `src/appProfiles.ts`, `src/AppProfilesSettings.tsx`, `src/hooks/useDictation.ts`, `src/settingsTransfer.ts`, `src/appProfiles.test.ts`.
-- **Problem:** A user who always dictates emails in Mail or bullet notes in Notes must click "Als E-Mail" or "Stichpunkte" after every dictation.
-- **Goal:** Add an optional `defaultRewriteAction` field (`none` | `shorten` | `professional` | `email` | `bullets`) to `AppProfile`. When set and a local text model is active, automatically run that local rewrite before auto-paste, falling back cleanly to the polished text when no text model is installed.
-- **Acceptance test:** Unit tests in `src/appProfiles.test.ts` and `src/settingsTransfer.test.ts` validate `defaultRewriteAction`, keep older profiles without the field valid and sanitize unknown values to `none`.
+No open entry.
 
 ## Priority 3
 

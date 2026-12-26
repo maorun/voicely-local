@@ -9,7 +9,9 @@ import {
   sanitizeProfiles,
   saveProfile,
   MAX_PROFILES,
+  PROFILE_REWRITE_ACTIONS,
   type AppProfile,
+  type ProfileRewriteAction,
   type ProfileSettings,
 } from "./appProfiles";
 import { polishTranscript } from "./text";
@@ -85,6 +87,44 @@ describe("app profiles", () => {
     expect(sanitizeProfiles([{ ...mail, autoPaste: "maybe" }])).toEqual([]);
   });
 
+  it("validates, persists and applies defaultRewriteAction while sanitizing unknown values to none", () => {
+    for (const action of PROFILE_REWRITE_ACTIONS) {
+      if (action === "none") {
+        expect(sanitizeProfiles([{ ...mail, defaultRewriteAction: action }])).toEqual([mail]);
+        expect(saveProfile([], { ...mail, defaultRewriteAction: action }).profiles).toEqual([mail]);
+        expect(
+          applyProfile(defaults, { ...mail, defaultRewriteAction: action }),
+        ).not.toHaveProperty("defaultRewriteAction");
+      } else {
+        expect(sanitizeProfiles([{ ...mail, defaultRewriteAction: action }])).toEqual([
+          { ...mail, defaultRewriteAction: action },
+        ]);
+        expect(saveProfile([], { ...mail, defaultRewriteAction: action }).profiles).toEqual([
+          { ...mail, defaultRewriteAction: action },
+        ]);
+        expect(
+          applyProfile(defaults, { ...mail, defaultRewriteAction: action }).defaultRewriteAction,
+        ).toBe(action);
+      }
+    }
+    // Older profiles without defaultRewriteAction stay valid and omit the key.
+    expect(sanitizeProfiles([mail])).toEqual([mail]);
+    expect(applyProfile(defaults, mail)).not.toHaveProperty("defaultRewriteAction");
+    // Unknown values sanitize to "none" (omitted) instead of dropping the profile.
+    expect(sanitizeProfiles([{ ...mail, defaultRewriteAction: "translate" }])).toEqual([mail]);
+    expect(sanitizeProfiles([{ ...mail, defaultRewriteAction: 42 }])).toEqual([mail]);
+    expect(
+      saveProfile([], { ...mail, defaultRewriteAction: "bogus" as ProfileRewriteAction }).profiles,
+    ).toEqual([mail]);
+    expect(
+      profileToDraft({ ...mail, defaultRewriteAction: "bogus" as ProfileRewriteAction })
+        .defaultRewriteAction,
+    ).toBe("none");
+    expect(
+      applyProfile(defaults, { ...mail, defaultRewriteAction: "bogus" as ProfileRewriteAction }),
+    ).not.toHaveProperty("defaultRewriteAction");
+  });
+
   it("uses the default settings for an app without a profile", () => {
     expect(findProfile([mail], "Slack")).toBeNull();
     expect(applyProfile(defaults, findProfile([mail], "Slack"))).toBe(defaults);
@@ -156,11 +196,18 @@ describe("app profiles", () => {
     };
     const initial = [mail, slack];
     const draft = profileToDraft(mail);
-    expect(draft).toEqual({ ...mail, autoPaste: "default" });
+    expect(draft).toEqual({ ...mail, autoPaste: "default", defaultRewriteAction: "none" });
 
-    const updated = saveProfile(initial, { ...draft, autoPaste: "off" }, mail.app);
+    const updated = saveProfile(
+      initial,
+      { ...draft, autoPaste: "off", defaultRewriteAction: "email" },
+      mail.app,
+    );
     expect(updated.error).toBeUndefined();
-    expect(updated.profiles).toEqual([{ ...mail, autoPaste: "off" }, slack]);
+    expect(updated.profiles).toEqual([
+      { ...mail, autoPaste: "off", defaultRewriteAction: "email" },
+      slack,
+    ]);
   });
 
   it("renames an edited profile in place and rejects renaming into another existing profile", () => {

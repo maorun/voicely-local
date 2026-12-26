@@ -4,11 +4,13 @@ import {
   normalizeAppName,
   PROFILE_AUTO_PASTE,
   PROFILE_LANGUAGES,
+  PROFILE_REWRITE_ACTIONS,
   profileToDraft,
   removeProfile,
   saveProfile,
   type AppProfile,
   type AutoPasteMode,
+  type ProfileRewriteAction,
   type ProfileSettings,
 } from "./appProfiles";
 import type { ProcessingLevel, Tone } from "./text";
@@ -37,6 +39,14 @@ const AUTO_PASTE_LABELS: Record<AutoPasteMode, string> = {
   off: "Nie einfügen",
 };
 
+const REWRITE_ACTION_LABELS: Record<ProfileRewriteAction, string> = {
+  none: "Keine",
+  shorten: "Kürzen",
+  professional: "Professioneller",
+  email: "Als E-Mail",
+  bullets: "Stichpunkte",
+};
+
 type Props = {
   profiles: AppProfile[];
   defaults: ProfileSettings;
@@ -52,6 +62,7 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
       processing: defaults.processing,
       language: defaults.language,
       autoPaste: "default",
+      defaultRewriteAction: "none",
     };
   }
   const [draft, setDraft] = useState<AppProfile>(emptyDraft);
@@ -111,9 +122,9 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
         Profile pro Anwendung <span>⌄</span>
       </summary>
       <p>
-        Ton, Bearbeitungsstärke, Sprache und automatisches Einfügen gelten nur, wenn die genannte
-        App beim Start des Diktats im Vordergrund ist. Alle anderen Apps nutzen die
-        Standardeinstellungen. Die Profile bleiben auf diesem Gerät.
+        Ton, Bearbeitungsstärke, Sprache, automatisches Einfügen und automatische Schreibaktion
+        gelten nur, wenn die genannte App beim Start des Diktats im Vordergrund ist. Alle anderen
+        Apps nutzen die Standardeinstellungen. Die Profile bleiben auf diesem Gerät.
       </p>
       {profiles.length > 0 && (
         <ul className="app-profile-list">
@@ -125,6 +136,9 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
                 {LANGUAGE_LABELS[profile.language] ?? profile.language}
                 {profile.autoPaste && profile.autoPaste !== "default"
                   ? ` · ${AUTO_PASTE_LABELS[profile.autoPaste]}`
+                  : ""}
+                {profile.defaultRewriteAction && profile.defaultRewriteAction !== "none"
+                  ? ` · ${REWRITE_ACTION_LABELS[profile.defaultRewriteAction]}`
                   : ""}
               </span>
               <button
@@ -247,6 +261,24 @@ export default function AppProfilesSettings({ profiles, defaults, onChange }: Pr
             {PROFILE_AUTO_PASTE.map((mode) => (
               <option key={mode} value={mode}>
                 {AUTO_PASTE_LABELS[mode]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Automatische Schreibaktion
+          <select
+            value={draft.defaultRewriteAction ?? "none"}
+            onChange={(event) =>
+              setDraft({
+                ...draft,
+                defaultRewriteAction: event.target.value as ProfileRewriteAction,
+              })
+            }
+          >
+            {PROFILE_REWRITE_ACTIONS.map((action) => (
+              <option key={action} value={action}>
+                {REWRITE_ACTION_LABELS[action]}
               </option>
             ))}
           </select>

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, type Settings } from "../settings";
 
 const { invokeMock, writeTextMock } = vi.hoisted(() => ({
-  invokeMock: vi.fn(async (command: string) => {
+  invokeMock: vi.fn(async (command: string): Promise<unknown> => {
     if (command === "transcribe_local") return { text: "Hallo Welt", language: "de" };
     if (command === "learned_correction_rules") return [];
     return undefined;
@@ -82,7 +82,7 @@ function testSettings(overrides: Partial<Settings>): Settings {
 function renderDictation(
   settings: Settings,
   options: {
-    systemStatus?: { accessibilityGranted: boolean } | null;
+    systemStatus?: { accessibilityGranted: boolean; activeModelReady?: boolean } | null;
     setStatus?: (value: string | ((prev: string) => string)) => void;
   } = {},
 ) {
@@ -320,5 +320,102 @@ describe("useDictation repolish", () => {
     expect(result.current.text).toBe("Manueller Text");
     expect(result.current.canUndoRewrite).toBe(false);
     expect(statuses).toEqual([]);
+  });
+});
+
+describe("useDictation profile defaultRewriteAction", () => {
+  afterEach(() => {
+    cleanup();
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "transcribe_local") return { text: "Hallo Welt", language: "de" };
+      if (command === "learned_correction_rules") return [];
+      return undefined;
+    });
+  });
+
+  const mailProfile = {
+    app: "Mail",
+    tone: "professional" as const,
+    processing: "standard" as const,
+    language: "de",
+    defaultRewriteAction: "email" as const,
+  };
+
+  it("runs rewrite_local with the profile defaultRewriteAction when a text model is active", async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "frontmost_application_name") return "Mail";
+      if (command === "transcribe_local") return { text: "Hallo Welt", language: "de" };
+      if (command === "learned_correction_rules") return [];
+      if (command === "rewrite_local") return "Betreff: Hallo\n\nHallo Welt.";
+      return undefined;
+    });
+    const settings = testSettings({ appProfiles: [mailProfile], autoPasteEnabled: false });
+    const { result } = renderDictation(settings, {
+      systemStatus: { accessibilityGranted: false, activeModelReady: true },
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await act(async () => {
+      await result.current.stop();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      "rewrite_local",
+      expect.objectContaining({
+        text: "Hallo Welt.",
+        action: "email",
+        targetLanguage: "de",
+      }),
+    );
+    expect(result.current.text).toBe("Betreff: Hallo\n\nHallo Welt.");
+  });
+
+  it("skips rewrite_local and keeps polished text when no text model is active", async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "frontmost_application_name") return "Mail";
+      if (command === "transcribe_local") return { text: "Hallo Welt", language: "de" };
+      if (command === "learned_correction_rules") return [];
+      return undefined;
+    });
+    const settings = testSettings({ appProfiles: [mailProfile], autoPasteEnabled: false });
+    const { result } = renderDictation(settings, {
+      systemStatus: { accessibilityGranted: false, activeModelReady: false },
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await act(async () => {
+      await result.current.stop();
+    });
+
+    expect(invokeMock).not.toHaveBeenCalledWith("rewrite_local", expect.anything());
+    expect(result.current.text).toBe("Hallo Welt.");
+  });
+
+  it("falls back cleanly to polished text when rewrite_local fails", async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "frontmost_application_name") return "Mail";
+      if (command === "transcribe_local") return { text: "Hallo Welt", language: "de" };
+      if (command === "learned_correction_rules") return [];
+      if (command === "rewrite_local") throw new Error("worker unavailable");
+      return undefined;
+    });
+    const settings = testSettings({ appProfiles: [mailProfile], autoPasteEnabled: false });
+    const { result } = renderDictation(settings, {
+      systemStatus: { accessibilityGranted: false, activeModelReady: true },
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await act(async () => {
+      await result.current.stop();
+    });
+
+    expect(result.current.text).toBe("Hallo Welt.");
   });
 });
