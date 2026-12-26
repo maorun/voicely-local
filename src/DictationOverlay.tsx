@@ -12,6 +12,7 @@ import {
 } from "./dictationPhase";
 import { isCancelKey } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
+import type { RecordingMode } from "./settings";
 
 type LevelEvent = { level: number };
 const thresholds = [0.05, 0.12, 0.2, 0.3, 0.42, 0.55, 0.7, 0.84];
@@ -22,6 +23,7 @@ export default function DictationOverlay() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [limitWarning, setLimitWarning] = useState(false);
   const [profileLabel, setProfileLabel] = useState<string | undefined>(undefined);
+  const [recordingMode, setRecordingMode] = useState<RecordingMode | undefined>(undefined);
   const startedAtRef = useRef(Date.now());
   const phaseRef = useRef<DictationPhase>("idle");
   const userDraggedRef = useRef(false);
@@ -57,9 +59,11 @@ export default function DictationOverlay() {
           }
           maxRecordingSecondsRef.current = event.payload?.maxRecordingSeconds;
           setProfileLabel(event.payload?.profileLabel);
+          setRecordingMode(event.payload?.recordingMode);
         } else {
           if (next === "idle") userDraggedRef.current = false;
           setProfileLabel(undefined);
+          setRecordingMode(undefined);
         }
         phaseRef.current = next;
         setPhase(next);
@@ -115,7 +119,7 @@ export default function DictationOverlay() {
     return () => window.clearInterval(timer);
   }, [phase]);
 
-  const view = overlayView(phase, profileLabel);
+  const view = overlayView(phase, profileLabel, recordingMode);
   return (
     <div className="dictation-overlay" aria-live="polite" data-phase={phase}>
       <button
@@ -182,6 +186,11 @@ export default function DictationOverlay() {
             </span>
           ))}
         </span>
+        {view.showStop && (
+          <button className="stop-dictation" onClick={() => void emit("dictation-stop")}>
+            Fertig
+          </button>
+        )}
         {view.showCancel && (
           <button className="cancel-dictation" onClick={() => void emit("dictation-cancel")}>
             Abbrechen · Esc
