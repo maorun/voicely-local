@@ -504,7 +504,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
   it("hides + Vokabular when the editor blurs", () => {
     render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
-    editor.focus();
+    fireEvent.focus(editor);
 
     editor.setSelectionRange(6, 11);
     fireEvent.select(editor);
@@ -517,7 +517,7 @@ describe("WorkspaceView add-to-vocabulary button", () => {
   it("hides + Vokabular when the selection collapses", () => {
     render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
-    editor.focus();
+    fireEvent.focus(editor);
 
     editor.setSelectionRange(0, 5);
     fireEvent.select(editor);
