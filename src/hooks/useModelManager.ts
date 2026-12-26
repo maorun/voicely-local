@@ -45,7 +45,9 @@ export function useModelManager({
     invoke<TextModel[]>("list_whisper_models")
       .then(setWhisperModels)
       .catch((error) => setWhisperMessage(String(error)));
-    invoke<boolean>("whisper_worker_loaded").then(setWhisperModelLoaded).catch(() => undefined);
+    invoke<boolean>("whisper_worker_loaded")
+      .then(setWhisperModelLoaded)
+      .catch(() => undefined);
     setModelWarming(true);
     void invoke<boolean>("warm_up_text_model")
       .then((warmed) => {
