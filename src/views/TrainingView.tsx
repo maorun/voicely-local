@@ -122,7 +122,7 @@ export default function TrainingView({
         const audio = await currentRecording.finish();
         if (!mountedRef.current) return;
         if (audio.microphoneLost) {
-          setStatusMessage(microphoneLostStatus(false));
+          setStatusMessage(microphoneLostStatus("Übungsrunde abgebrochen."));
           return;
         }
         if (!audio.speechDetected || audio.sampleCount === 0) {
