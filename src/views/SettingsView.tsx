@@ -25,6 +25,7 @@ import {
   type MaxRecordingMinutes,
   type OverlayPlacement,
   type RecordingMode,
+  RESET_SETTINGS_CONFIRMATION,
   type Settings,
   type SilenceSeconds,
 } from "../settings";
@@ -55,6 +56,7 @@ type SettingsViewProps = {
   >;
   raw: string;
   onRestartOnboarding: () => void;
+  onResetSettings: () => Promise<void>;
   onDeleteAllData: () => Promise<void>;
   deleteAllDataBlocked: boolean;
 };
@@ -78,6 +80,7 @@ export default function SettingsView({
   retention,
   raw,
   onRestartOnboarding,
+  onResetSettings,
   onDeleteAllData,
   deleteAllDataBlocked,
 }: SettingsViewProps) {
@@ -717,6 +720,15 @@ export default function SettingsView({
             {settingsTransfer.transferMessage}
           </p>
         )}
+        <button
+          className="refresh-microphones"
+          onClick={() => {
+            if (confirm(RESET_SETTINGS_CONFIRMATION)) void onResetSettings();
+          }}
+          disabled={deleteAllDataBlocked}
+        >
+          Einstellungen zurücksetzen
+        </button>
         <button
           className="delete-all-data"
           onClick={() => {
