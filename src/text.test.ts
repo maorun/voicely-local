@@ -337,6 +337,66 @@ describe("polishTranscript", () => {
       polishTranscript("erstens wie geht das zweitens warum", "neutral", "standard", "", "de"),
     ).toBe("• wie geht das\n• warum");
   });
+
+  it("converts spoken German bullet lists at standard and strong levels", () => {
+    expect(
+      polishTranscript("Stichpunkt Milch nächster Punkt Brot", "neutral", "standard", "", "de"),
+    ).toBe("- Milch\n- Brot");
+    expect(
+      polishTranscript("Stichpunkt milch nächster Stichpunkt äpfel", "neutral", "strong", "", "de"),
+    ).toBe("- Milch\n- Äpfel");
+    expect(
+      polishTranscript(
+        "Einkaufsliste Doppelpunkt Stichpunkt Milch nächster Punkt Brot",
+        "neutral",
+        "standard",
+        "",
+        "de",
+      ),
+    ).toBe("Einkaufsliste:\n- Milch\n- Brot");
+    expect(
+      polishTranscript("Stichpunkt: Milch nächster Punkt: Brot", "neutral", "standard", "", "de"),
+    ).toBe("- Milch\n- Brot");
+  });
+
+  it("converts spoken English bullet lists at standard and strong levels", () => {
+    expect(
+      polishTranscript("bullet point milk next bullet bread", "neutral", "standard", "", "en"),
+    ).toBe("- Milk\n- Bread");
+    expect(
+      polishTranscript("bullet point milk next bullet point eggs", "neutral", "strong", "", "en"),
+    ).toBe("- Milk\n- Eggs");
+    expect(
+      polishTranscript(
+        "Shopping list colon bullet point milk next bullet bread",
+        "neutral",
+        "standard",
+        "",
+        "en",
+      ),
+    ).toBe("Shopping list:\n- Milk\n- Bread");
+  });
+
+  it("keeps spoken bullet-list markers unchanged at the light level and avoids false matches", () => {
+    expect(
+      polishTranscript("Stichpunkt Milch nächster Stichpunkt Brot", "neutral", "light", "", "de"),
+    ).toBe("Stichpunkt Milch nächster Stichpunkt Brot.");
+    expect(
+      polishTranscript("bullet point milk next bullet bread", "neutral", "light", "", "en"),
+    ).toBe("Bullet point milk next bullet bread.");
+    expect(
+      polishTranscript("Das ist ein wichtiger Stichpunkt", "neutral", "standard", "", "de"),
+    ).toBe("Das ist ein wichtiger Stichpunkt.");
+    expect(polishTranscript("Mach daraus Stichpunkte", "neutral", "standard", "", "de")).toBe(
+      "Mach daraus Stichpunkte.",
+    );
+    expect(polishTranscript("That is a good bullet point", "neutral", "standard", "", "en")).toBe(
+      "That is a good bullet point.",
+    );
+    expect(polishTranscript("Make this into bullet points", "neutral", "standard", "", "en")).toBe(
+      "Make this into bullet points.",
+    );
+  });
 });
 
 describe("French and Spanish rules", () => {

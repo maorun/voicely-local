@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Convert spoken German and English bullet lists into formatted lines
-
-- **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.
-- **Area:** feature, text-cleanup.
-- **Location:** `src/text.ts` (`germanRules`, `englishRules`), `src/text.test.ts`.
-- **Problem:** Speaking "Stichpunkt ... nächster Punkt ..." or "bullet point ... next bullet ..." produces one flat paragraph instead of a readable bullet list.
-- **Goal:** Add deterministic list markers for German ("Stichpunkt", "nächster Punkt") and English ("bullet point", "next bullet") that format each item on a new line prefixed with `- `, at standard and strong levels.
-- **Acceptance test:** Unit tests in `src/text.test.ts` convert "Stichpunkt Milch nächster Punkt Brot" to `- Milch\n- Brot` and "bullet point milk next bullet bread" to `- Milk\n- Bread`.
-
 ### Add a local dictation training mode with guided practice rounds
 
 - **Rank:** Feature model. Total 27/40 (dictation 8, privacy 9, harmony 6, safety 4). Effort M. Estimate.
