@@ -71,6 +71,50 @@ describe("polishTranscript", () => {
     );
   });
 
+  it("converts spoken German parentheses, quotes, slash and email symbols", () => {
+    expect(polishTranscript("Test Klammer auf wichtig Klammer zu", "neutral", "light", "")).toBe(
+      "Test (wichtig).",
+    );
+    expect(
+      polishTranscript(
+        "Test Klammer auf wichtig Klammer zu komma weiter punkt",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe("Test (wichtig), weiter.");
+    expect(
+      polishTranscript(
+        "Er sagte Anführungszeichen auf Hallo Welt Anführungszeichen zu",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe('Er sagte "Hallo Welt".');
+    expect(
+      polishTranscript(
+        "Er sagte Anführungszeichen auf Hallo punkt Anführungszeichen zu",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe('Er sagte "Hallo."');
+    expect(
+      polishTranscript("Tag Schrägstrich Monat Schrägstrich Jahr", "neutral", "light", ""),
+    ).toBe("Tag/Monat/Jahr.");
+    expect(polishTranscript("info klammeraffe example punkt de", "neutral", "light", "")).toBe(
+      "Info@example.de.",
+    );
+    expect(
+      polishTranscript(
+        "Schreib an max punkt mustermann At-Zeichen example punkt de",
+        "neutral",
+        "light",
+        "",
+      ),
+    ).toBe("Schreib an max.mustermann@example.de.");
+  });
+
   it("formats enumerations up to ten items", () => {
     expect(
       polishTranscript(
@@ -117,6 +161,35 @@ describe("polishTranscript", () => {
     expect(polishTranscript("word dash another hyphen word", "neutral", "light", "", "en")).toBe(
       "Word — another-word.",
     );
+  });
+
+  it("converts spoken English parentheses, quotes, slash and email symbols", () => {
+    expect(
+      polishTranscript(
+        "hello open parenthesis note close parenthesis",
+        "neutral",
+        "light",
+        "",
+        "en",
+      ),
+    ).toBe("Hello (note).");
+    expect(
+      polishTranscript(
+        "hello open paren note close paren comma next",
+        "neutral",
+        "light",
+        "",
+        "en",
+      ),
+    ).toBe("Hello (note), next.");
+    expect(
+      polishTranscript("he said open quote hello world close quote", "neutral", "light", "", "en"),
+    ).toBe('He said "hello world".');
+    expect(polishTranscript("yes forward slash no", "neutral", "light", "", "en")).toBe("Yes/no.");
+    expect(polishTranscript("src slash app", "neutral", "light", "", "en")).toBe("Src/app.");
+    expect(
+      polishTranscript("contact info at sign example period com", "neutral", "light", "", "en"),
+    ).toBe("Contact info@example.com.");
   });
 
   it("removes English fillers and false starts when language is en", () => {

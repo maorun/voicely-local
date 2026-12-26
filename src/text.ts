@@ -38,6 +38,12 @@ const germanPunctuation: Array<[RegExp, string]> = [
   [/\s+fragezeichen(?![\p{L}\p{N}])[ \t]*/giu, "? "],
   [/\s+gedankenstrich(?![\p{L}\p{N}])[ \t]*/giu, " — "],
   [/\s+bindestrich(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/(?:(?<=^|\n|["(])|[ \t]+)klammer auf(?![\p{L}\p{N}])[ \t]*/giu, " ("],
+  [/[ \t]+klammer zu(?![\p{L}\p{N}])[ \t]*/giu, ") "],
+  [/(?:(?<=^|\n|["(])|[ \t]+)anführungszeichen auf(?![\p{L}\p{N}])[ \t]*/giu, ' "'],
+  [/[ \t]+anführungszeichen zu(?![\p{L}\p{N}])[ \t]*/giu, '" '],
+  [/[ \t]+schrägstrich(?![\p{L}\p{N}])[ \t]*/giu, "/"],
+  [/[ \t]+(?:klammeraffe|at[- ]zeichen)(?![\p{L}\p{N}])[ \t]*/giu, "@"],
   [/\s+neuer absatz(?![\p{L}\p{N}])\s*/giu, "\n\n"],
   [/\s+absatz(?![\p{L}\p{N}])\s*/giu, "\n\n"],
   [/\s+neue zeile(?![\p{L}\p{N}])\s*/giu, "\n"],
@@ -52,6 +58,12 @@ const englishPunctuation: Array<[RegExp, string]> = [
   [/\s+question mark(?![\p{L}\p{N}])[ \t]*/giu, "? "],
   [/\s+dash(?![\p{L}\p{N}])[ \t]*/giu, " — "],
   [/\s+hyphen(?![\p{L}\p{N}])[ \t]*/giu, "-"],
+  [/(?:(?<=^|\n|["(])|[ \t]+)open paren(?:thesis)?(?![\p{L}\p{N}])[ \t]*/giu, " ("],
+  [/[ \t]+close paren(?:thesis)?(?![\p{L}\p{N}])[ \t]*/giu, ") "],
+  [/(?:(?<=^|\n|["(])|[ \t]+)open quote(?![\p{L}\p{N}])[ \t]*/giu, ' "'],
+  [/[ \t]+close quote(?![\p{L}\p{N}])[ \t]*/giu, '" '],
+  [/[ \t]+(?:forward slash|slash)(?![\p{L}\p{N}])[ \t]*/giu, "/"],
+  [/[ \t]+at sign(?![\p{L}\p{N}])[ \t]*/giu, "@"],
   [/\s+new paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"],
   [/\s+paragraph(?![\p{L}\p{N}])\s*/giu, "\n\n"],
   [/\s+new line(?![\p{L}\p{N}])\s*/giu, "\n"],
@@ -560,13 +572,28 @@ function applyDictionary(text: string, dictionary: string) {
   );
 }
 
+function isInsideEmail(value: string, offset: number) {
+  let start = offset;
+  while (start > 0 && !/\s/.test(value[start - 1])) start -= 1;
+  let end = offset + 1;
+  while (end < value.length && !/\s/.test(value[end])) end += 1;
+  return /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/u.test(value.slice(start, end));
+}
+
 function normalizeSpacing(text: string) {
   return text
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n[ \t]+/g, "\n")
-    .replace(/[ \t]+([,.;:!?])/g, "$1")
+    .replace(/([\p{L}\p{N}_-]+)\.[ \t]+([\p{L}\p{N}_-]+@)/gu, "$1.$2")
+    .replace(
+      /(@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*)\.[ \t]+([a-z]{2,10})(?![\p{L}\p{N}])/gu,
+      "$1.$2",
+    )
+    .replace(/\([ \t]+/g, "(")
+    .replace(/[ \t]+([,.;:!?)])/g, "$1")
     .replace(/([,.;:!?])(?=\S)/g, (mark, _punctuation, offset: number, value: string) =>
       (/\d/.test(value[offset - 1] ?? "") && /\d/.test(value[offset + 1])) ||
+      (mark === "." && isInsideEmail(value, offset)) ||
       /[,.;:!?)\]"'»“”]/.test(value[offset + 1])
         ? mark
         : `${mark} `,
@@ -613,7 +640,7 @@ function finishSentences(text: string, rules: LanguageRules | null) {
       const value = part.trim();
       if (!value) return "";
       const capped = value.replace(/^(\p{Ll})/u, (letter) => letter.toUpperCase());
-      if (/[.!?:;—–-]$/.test(capped) || capped.startsWith("•")) return capped;
+      if (/[.!?:;—–-][)"'»”]?$/.test(capped) || capped.startsWith("•")) return capped;
       return question?.test(capped) && !statement?.test(capped) ? `${capped}?` : `${capped}.`;
     });
     return sentences.filter(Boolean).join("\n");
