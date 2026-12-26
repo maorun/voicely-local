@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Add a local dictation training mode with guided practice rounds
-
-- **Rank:** Feature model. Total 27/40 (dictation 8, privacy 9, harmony 6, safety 4). Effort M. Estimate.
-- **Area:** feature, whisper, dictionary, ui.
-- **Location:** `src/views/TrainingView.tsx`, `src/training.ts`, `src/training.test.ts`, `src/wordDiff.ts`, `src/wordDiff.test.ts`, `src/App.tsx`, `src/text.ts`, `src/vocabulary.ts`.
-- **Problem:** Users with domain-specific names or technical terms often need many real dictations before they spot recurring recognition mistakes and add personal dictionary rules or Whisper vocabulary terms.
-- **Goal:** Add a reusable pure word-diff helper (`src/wordDiff.ts`) and a local "Diktat-Training" mode with short German and English practice rounds (built-in sentences or user-entered phrases). In each round, the user speaks the prompt, compares the transcript with the target via the word diff, corrects mistakes and saves the resulting `spoken => written` dictionary rule or Whisper vocabulary term locally with one click (and optionally forwards corrections to local Hindsight when enabled), repeating rounds until the match score is high. Training rounds write no history entry and trigger no auto-paste.
-- **Acceptance test:** Unit tests in `src/wordDiff.test.ts` and `src/training.test.ts` compute word diffs and word-match accuracy between a target prompt and transcript, extract suggested `spoken => written` dictionary pairs from user corrections and verify that training rounds leave the history untouched.
-
 ### Add an optional default rewrite action to each app profile
 
 - **Rank:** Feature model. Total 26/40 (dictation 7, privacy 8, harmony 6, safety 5). Effort M. Estimate.

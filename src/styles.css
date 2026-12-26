@@ -1685,3 +1685,249 @@ legend {
 .mic-test-hint[role="alert"] {
   color: var(--danger-text, var(--text));
 }
+
+.training {
+  margin-top: 16px;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--text-body);
+}
+.training > summary {
+  padding: 15px 0;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+}
+.training > summary::-webkit-details-marker {
+  display: none;
+}
+.training-intro {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--subtle);
+}
+.training-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.training-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.training-custom-field {
+  flex: 1 1 260px;
+}
+.training-field select,
+.training-field input,
+.training-corrected-input {
+  width: 100%;
+  background: var(--surface-field);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 9px 10px;
+  font: 13px Manrope;
+}
+.training-field select:focus,
+.training-field input:focus,
+.training-corrected-input:focus {
+  outline: 0;
+  border-color: var(--accent-line);
+}
+.training-prompt-card {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-card);
+  margin-bottom: 14px;
+}
+.training-prompt-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.training-badge,
+.training-score {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font: 600 10px "DM Mono";
+}
+.training-badge {
+  background: var(--surface-item);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.training-score {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
+}
+.training-score[data-high="true"] {
+  background: var(--accent-surface);
+  border-color: var(--accent-border-soft);
+  color: var(--accent-text);
+}
+.training-prompt-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.training-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.training-record {
+  border: 1px solid var(--accent-line);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-radius: 7px;
+  padding: 9px 14px;
+  font: 700 12px Manrope;
+  cursor: pointer;
+}
+.training-record:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.training-record.active {
+  border-color: var(--danger-fill);
+  background: var(--danger-fill);
+  color: var(--on-danger);
+}
+.training-secondary,
+.training-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-item);
+  color: var(--text-body);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font: 600 11px Manrope;
+  cursor: pointer;
+}
+.training-chip {
+  padding: 5px 9px;
+  font: 600 10px "DM Mono";
+}
+.training-record:disabled,
+.training-secondary:disabled,
+.training-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.training-status,
+.training-feedback {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.training-feedback {
+  color: var(--accent-text);
+}
+.training-result {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.training-block {
+  display: grid;
+  gap: 6px;
+}
+.training-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.training-transcript {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-card);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-body);
+  white-space: pre-wrap;
+}
+.word-diff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-card);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.diff-equal {
+  color: var(--text-body);
+}
+.diff-added {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-surface);
+  color: var(--accent-text);
+  text-decoration: none;
+  font-weight: 600;
+}
+.diff-removed {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  text-decoration: line-through;
+}
+.training-suggestions {
+  display: grid;
+  gap: 8px;
+}
+.training-suggestion-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.training-suggestion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-card);
+}
+.training-suggestion-item code {
+  font: 12px "DM Mono";
+  color: var(--text);
+}
+.training-suggestion-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.training-hindsight {
+  display: flex;
+  justify-content: flex-start;
+}
