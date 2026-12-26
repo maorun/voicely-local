@@ -29,6 +29,7 @@ import HistoryView from "./views/HistoryView";
 import SettingsView from "./views/SettingsView";
 import { useReleaseCheck } from "./hooks/useReleaseCheck";
 import SystemStatusView from "./views/SystemStatusView";
+import TrainingView from "./views/TrainingView";
 import WorkspaceView from "./views/WorkspaceView";
 
 const ONBOARDING_KEY = "voicely-onboarding-completed";
@@ -248,6 +249,13 @@ export default function App() {
           localStorage.removeItem(ONBOARDING_KEY);
           setOnboarding(true);
         }}
+      />
+      <TrainingView
+        settings={settings}
+        update={update}
+        ready={ready}
+        disabled={recording || recordingCommand || busy || rewriting}
+        activeMemory={memory.activeMemory}
       />
       <DiagnosticsView diagnostics={diagnostics} />
       <HistoryView
