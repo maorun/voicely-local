@@ -56,6 +56,8 @@ export type Settings = {
   textModelIdleMinutes: TextModelIdleMinutes;
   whisperIdleMinutes: TextModelIdleMinutes;
   autoPasteEnabled: boolean;
+  /** Copies the finished dictation to the clipboard when auto-paste does not run. */
+  autoCopyEnabled: boolean;
   /** A new dictation goes to the editor cursor and keeps the earlier text. Off replaces the editor text. */
   insertAtCursorEnabled: boolean;
   correctionMemoryEnabled: boolean;
@@ -98,6 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   textModelIdleMinutes: 5,
   whisperIdleMinutes: 5,
   autoPasteEnabled: true,
+  autoCopyEnabled: false,
   insertAtCursorEnabled: false,
   correctionMemoryEnabled: false,
   correctionMemoryUrl: DEFAULT_MEMORY_URL,
@@ -133,6 +136,7 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   if (!TEXT_MODEL_IDLE_MINUTES.includes(loaded.whisperIdleMinutes)) loaded.whisperIdleMinutes = 5;
   if (!MAX_RECORDING_MINUTES_OPTIONS.includes(loaded.maxRecordingMinutes))
     loaded.maxRecordingMinutes = 10;
+  if (typeof loaded.autoCopyEnabled !== "boolean") loaded.autoCopyEnabled = false;
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
   if (!OVERLAY_PLACEMENTS.includes(loaded.overlayPlacement))
     loaded.overlayPlacement = "activeWindow";

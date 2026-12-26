@@ -84,6 +84,11 @@ export function scheduleRecordingLimit(
   return () => clearTimeout(timer);
 }
 
+/** Returns true when a finished dictation should be copied to the clipboard automatically. */
+export function shouldAutoCopy(autoPasteRan: boolean, autoCopyEnabled: boolean): boolean {
+  return !autoPasteRan && autoCopyEnabled;
+}
+
 type TranscriptionResponse = { text: string; language: string };
 type PickedWavFile = { wavBase64: string; durationSeconds: number; fileName: string };
 type RewriteToken = { requestId: string; token: string };
@@ -378,7 +383,8 @@ export function useDictation({
       // Hide the overlay before the paste step so it cannot take focus from the target app.
       void invoke("hide_dictation_overlay");
       // The profile of the frontmost app can block the paste. The text then stays in the editor.
-      if (effective.autoPaste && systemStatus?.accessibilityGranted) {
+      const autoPasteRan = Boolean(effective.autoPaste && systemStatus?.accessibilityGranted);
+      if (autoPasteRan) {
         try {
           setStatus(
             `Fertig — wird automatisch in ${pasteTargetLabel(settings.pasteTargetAppPath) ?? "die aktive App"} eingefügt …`,
@@ -393,6 +399,13 @@ export function useDictation({
           setStatus(
             `Automatisches Einfügen fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
           );
+        }
+      } else if (shouldAutoCopy(autoPasteRan, settings.autoCopyEnabled)) {
+        try {
+          await writeText(polished);
+          setStatus("Fertig — in die Zwischenablage kopiert");
+        } catch {
+          setStatus(noPasteStatus(settings.autoPasteEnabled, effective.autoPaste));
         }
       } else {
         setStatus(noPasteStatus(settings.autoPasteEnabled, effective.autoPaste));

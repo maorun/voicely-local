@@ -57,6 +57,7 @@ export const TRANSFER_KEYS = [
   "textModelIdleMinutes",
   "whisperIdleMinutes",
   "autoPasteEnabled",
+  "autoCopyEnabled",
   "insertAtCursorEnabled",
   "preRollEnabled",
   "recordingSoundEnabled",
@@ -195,6 +196,7 @@ export function parseSettingsImport(text: string): SettingsImportResult {
       oneOf<TextModelIdleMinutes>(raw.whisperIdleMinutes, TEXT_MODEL_IDLE_MINUTES) ??
       defaults.whisperIdleMinutes,
     autoPasteEnabled: bool(raw.autoPasteEnabled, defaults.autoPasteEnabled),
+    autoCopyEnabled: bool(raw.autoCopyEnabled, defaults.autoCopyEnabled),
     insertAtCursorEnabled: bool(raw.insertAtCursorEnabled, defaults.insertAtCursorEnabled),
     preRollEnabled: bool(raw.preRollEnabled, defaults.preRollEnabled),
     recordingSoundEnabled: bool(raw.recordingSoundEnabled, defaults.recordingSoundEnabled),
