@@ -18,6 +18,7 @@ export default function HistoryView({
   onPaste,
   onRemove,
   onTogglePin,
+  onClearUnpinned,
   onClearAll,
   onStatus,
 }: {
@@ -27,6 +28,7 @@ export default function HistoryView({
   onPaste: (text: string) => void;
   onRemove: (id: string) => void;
   onTogglePin: (id: string) => void;
+  onClearUnpinned: () => void;
   onClearAll: () => void;
   onStatus: (message: string) => void;
 }) {
@@ -38,6 +40,9 @@ export default function HistoryView({
   const languages = useMemo(() => historyLanguages(history), [history]);
   const activeLanguage = languages.includes(languageFilter) ? languageFilter : "";
   const hasActiveFilter = Boolean(historyQuery.trim() || pinnedOnly || activeLanguage);
+  const hasPinned = history.some((entry) => entry.pinned === true);
+  const hasUnpinned = history.some((entry) => entry.pinned !== true);
+  const hasPinnedAndUnpinned = hasPinned && hasUnpinned;
   const visibleHistory = useMemo(
     () =>
       filterHistory(history, {
@@ -86,6 +91,22 @@ export default function HistoryView({
               Als JSON exportieren
             </button>
           </span>
+        )}
+        {hasPinnedAndUnpinned && (
+          <button
+            className="clear-history"
+            onClick={() => {
+              if (
+                confirm(
+                  "Alle nicht angehefteten Diktate löschen? Angeheftete Einträge bleiben erhalten.",
+                )
+              ) {
+                onClearUnpinned();
+              }
+            }}
+          >
+            Unangeheftete löschen
+          </button>
         )}
         {history.length > 0 && (
           <button

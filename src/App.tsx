@@ -301,6 +301,7 @@ export default function App() {
         onPaste={(entryText) => void dictation.pasteHistoryText(entryText, true)}
         onRemove={history.removeEntry}
         onTogglePin={history.togglePin}
+        onClearUnpinned={history.clearUnpinned}
         onClearAll={history.clearAll}
         onStatus={setStatus}
       />

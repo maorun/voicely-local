@@ -40,15 +40,6 @@ No open entry.
 - **Goal:** Add an "Einstellungen zurücksetzen" button (with confirmation dialog) in `SettingsView.tsx` that restores `DEFAULT_SETTINGS` and re-registers default shortcuts without touching history, models or onboarding state.
 - **Acceptance test:** Unit tests verify that resetting restores `DEFAULT_SETTINGS` while leaving `voicely-dictation-history` and `voicely-onboarding-completed` untouched in `localStorage`.
 
-### Delete all unpinned history entries while keeping pinned entries
-
-- **Rank:** Feature model. Total 24/40 (dictation 3, privacy 9, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** history, privacy, ui.
-- **Location:** `src/history.ts`, `src/history.test.ts`, `src/views/HistoryView.tsx`.
-- **Problem:** `HistoryView` lets the user delete one entry at a time or all entries at once. A user who wants to clear only unpinned entries while keeping pinned notes must delete them one by one.
-- **Goal:** Add an "Unangeheftete löschen" action in `HistoryView.tsx` (visible when both pinned and unpinned entries exist) that deletes all unpinned entries after confirmation while keeping every pinned entry.
-- **Acceptance test:** Unit tests in `src/history.test.ts` verify `removeUnpinnedEntries` keeps all pinned entries in order and removes all unpinned entries.
-
 ### Show a compact word diff between the original text and a finished rewrite
 
 - **Rank:** Feature model. Total 23/40 (dictation 5, privacy 8, harmony 5, safety 5). Effort S. Estimate.

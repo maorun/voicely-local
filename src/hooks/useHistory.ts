@@ -9,6 +9,7 @@ import {
   normalizeRetention,
   parseRetentionDraft,
   removeHistoryEntry,
+  removeUnpinnedEntries,
   saveHistory,
   togglePinHistoryEntry,
   type DictationEntry,
@@ -93,6 +94,9 @@ export function useHistory(
     }
     setHistory((current) => togglePinHistoryEntry(current, id));
   }
+  function clearUnpinned() {
+    setHistory((current) => removeUnpinnedEntries(current));
+  }
   function clearAll() {
     clearHistory();
     setHistory([]);
@@ -103,6 +107,7 @@ export function useHistory(
     addEntry,
     removeEntry,
     togglePin,
+    clearUnpinned,
     clearAll,
     retentionDraft,
     setRetentionDraft,
