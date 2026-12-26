@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 use std::process::Command;
 use std::{
     collections::HashSet,
@@ -19,6 +19,7 @@ pub(crate) const ACTIVE_WHISPER_FILE: &str = "active-whisper-model";
 pub(crate) const BUNDLED_WHISPER_ID: &str = "whisper-small";
 /// Bundle identifier of the first app versions. Their data directory holds legacy text models.
 pub(crate) const LEGACY_BUNDLE_ID: &str = "com.example.voicelylocal";
+const DISK_SPACE_SAFETY_MARGIN_BYTES: u64 = 512 * 1024 * 1024;
 
 pub(crate) struct ModelSpec {
     pub(crate) id: &'static str,
@@ -464,6 +465,65 @@ fn on_wifi() -> bool {
     }
 }
 
+fn format_storage_size(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        format!("{:.2} GB", bytes as f64 / 1_000_000_000.0)
+    } else {
+        format!("{} MB", bytes.div_ceil(1_000_000))
+    }
+}
+
+fn check_required_disk_space(
+    available_bytes: u64,
+    expected_total_bytes: u64,
+    existing_partial_bytes: u64,
+) -> Result<(), String> {
+    let remaining = expected_total_bytes.saturating_sub(existing_partial_bytes);
+    let required = remaining.saturating_add(DISK_SPACE_SAFETY_MARGIN_BYTES);
+    if available_bytes >= required {
+        return Ok(());
+    }
+    Err(format!(
+        "Nicht genügend freier Speicherplatz für den Modelldownload. Benötigt werden mindestens {}, verfügbar sind {}.",
+        format_storage_size(required),
+        format_storage_size(available_bytes),
+    ))
+}
+
+#[cfg_attr(not(unix), allow(dead_code))]
+fn parse_df_available_bytes(output: &str) -> Option<u64> {
+    let line = output.lines().skip(1).find(|line| !line.trim().is_empty())?;
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    for index in 3..tokens.len() {
+        let Some(percent) = tokens[index].strip_suffix('%') else {
+            continue;
+        };
+        if percent.parse::<u32>().is_ok()
+            && tokens[index - 3].parse::<u64>().is_ok()
+            && tokens[index - 2].parse::<u64>().is_ok()
+        {
+            if let Ok(available_kb) = tokens[index - 1].parse::<u64>() {
+                return available_kb.checked_mul(1024);
+            }
+        }
+    }
+    tokens.get(3)?.parse::<u64>().ok()?.checked_mul(1024)
+}
+
+#[cfg(unix)]
+fn available_disk_space(path: &std::path::Path) -> Option<u64> {
+    let output = Command::new("df").args(["-kP"]).arg(path).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_df_available_bytes(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(unix))]
+fn available_disk_space(_path: &std::path::Path) -> Option<u64> {
+    None
+}
+
 fn finalize_downloaded_model(
     temporary: &std::path::Path,
     target: &std::path::Path,
@@ -505,6 +565,10 @@ fn download_model_file(
     let existing = fs::metadata(&temporary).map(|meta| meta.len()).unwrap_or(0);
     if wifi_only && !on_wifi() {
         return Err("Große Modelldownloads sind auf WLAN beschränkt. Verbinde dich mit einem WLAN oder deaktiviere die Einstellung.".into());
+    }
+    let expected_total_bytes = model.min_bytes.max(u64::from(model.size_mb) * 1_000_000);
+    if let Some(available_bytes) = available_disk_space(directory) {
+        check_required_disk_space(available_bytes, expected_total_bytes, existing)?;
     }
     let client = reqwest::blocking::Client::new();
     let mut request = client.get(model.url);
@@ -943,5 +1007,39 @@ mod tests {
         assert!(!invalid_temporary.exists());
         assert!(!invalid_target.exists());
         fs::remove_dir_all(&directory).expect("remove test directory");
+    }
+
+    #[test]
+    fn disk_space_check_enforces_remaining_bytes_plus_safety_margin() {
+        let total = 2_000_000_000;
+        let required = total + DISK_SPACE_SAFETY_MARGIN_BYTES;
+
+        assert!(check_required_disk_space(required, total, 0).is_ok());
+        let error = check_required_disk_space(required - 1, total, 0)
+            .expect_err("reject when available bytes are below remaining + margin");
+        assert!(error.contains("Nicht genügend freier Speicherplatz"));
+        assert!(error.contains("GB"));
+
+        // Existing .part bytes reduce the remaining space needed.
+        let partial = 1_500_000_000;
+        let resumed_required = (total - partial) + DISK_SPACE_SAFETY_MARGIN_BYTES;
+        assert!(check_required_disk_space(resumed_required, total, partial).is_ok());
+        assert!(check_required_disk_space(resumed_required - 1, total, partial).is_err());
+
+        // Partial file larger than or equal to expected total still requires the safety margin.
+        assert!(check_required_disk_space(DISK_SPACE_SAFETY_MARGIN_BYTES, total, total + 100).is_ok());
+        assert!(check_required_disk_space(DISK_SPACE_SAFETY_MARGIN_BYTES - 1, total, total + 100).is_err());
+    }
+
+    #[test]
+    fn parse_df_available_bytes_handles_posix_linux_and_macos_output() {
+        let linux = "Filesystem     1024-blocks    Used Available Capacity Mounted on\noverlay          102626232 8902012  88464956      10% /\n";
+        assert_eq!(parse_df_available_bytes(linux), Some(88_464_956 * 1024));
+
+        let macos_with_spaces = "Filesystem 1024-blocks Used Available Capacity Mounted on\n//user@nas/My Share 100000 20000 80000 20% /Volumes/My Share\n";
+        assert_eq!(parse_df_available_bytes(macos_with_spaces), Some(80_000 * 1024));
+
+        assert_eq!(parse_df_available_bytes("Filesystem 1024-blocks Used Available Capacity Mounted on\n"), None);
+        assert_eq!(parse_df_available_bytes(""), None);
     }
 }
