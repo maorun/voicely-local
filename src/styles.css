@@ -658,6 +658,15 @@ button:disabled {
 .model-message {
   color: var(--accent-text) !important;
 }
+.settings .model-storage-summary {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-item);
+  font: 11px "DM Mono";
+  color: var(--muted);
+}
 .wifi-only {
   display: block;
   font-size: 11px;

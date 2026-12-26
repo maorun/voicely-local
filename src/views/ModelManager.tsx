@@ -1,4 +1,9 @@
-import { downloadPercent, formatBytes, interruptedDownloads } from "../models";
+import {
+  downloadPercent,
+  formatBytes,
+  interruptedDownloads,
+  totalModelStorageBytes,
+} from "../models";
 import type { ModelManagerState } from "../hooks/useModelManager";
 import { TEXT_MODEL_IDLE_MINUTES, type TextModelIdleMinutes } from "../settings";
 import { whisperActionPresentation } from "../whisperModels";
@@ -50,8 +55,14 @@ export default function ModelManager({
     ...interruptedDownloads(whisperModels).map((entry) => ({ ...entry, kind: "whisper" as const })),
     ...interruptedDownloads(textModels).map((entry) => ({ ...entry, kind: "text" as const })),
   ].filter((entry) => !running(entry.model.id));
+  const totalStorageBytes = totalModelStorageBytes(whisperModels, textModels);
   return (
     <>
+      <p className="model-storage-summary" aria-live="polite">
+        {totalStorageBytes > 0
+          ? `Lokaler Modellspeicher: ${formatBytes(totalStorageBytes)}`
+          : "Lokaler Modellspeicher: 0 MB (nur integriertes Whisper Small)"}
+      </p>
       {interrupted.length > 0 && (
         <section className="interrupted-downloads" aria-label="Unterbrochene Downloads">
           <h3>Unterbrochene Downloads</h3>
