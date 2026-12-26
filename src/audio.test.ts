@@ -12,6 +12,7 @@ import {
   SPEECH_LEVEL,
   microphoneStepAction,
   startMicTest,
+  trimSilence,
   watchMicTest,
 } from "./audio";
 
@@ -356,6 +357,46 @@ describe("containsSpeech", () => {
     const samples = new Float32Array(2 * window - 1);
     samples.fill(0.2);
     expect(containsSpeech(samples)).toBe(false);
+  });
+});
+
+describe("trimSilence", () => {
+  it("kürzt 3 s Stille vor und nach 1 s Sprache auf Sprache plus 250-ms-Ränder", () => {
+    const silence = frames(3, 0);
+    const speech = frames(1, 0.25);
+    const result = buildRecording(new Float32Array(0), [...silence, ...speech, ...silence]);
+    const margin = SAMPLE_RATE / 4;
+    const expectedSamples = SAMPLE_RATE + 2 * margin;
+    const view = new DataView(
+      Uint8Array.from(atob(result.wavBase64), (char) => char.charCodeAt(0)).buffer,
+    );
+
+    expect(result.speechDetected).toBe(true);
+    expect(result.recordedSampleCount).toBe(7 * SAMPLE_RATE);
+    expect(wavDataBytes(result.wavBase64)).toBe(expectedSamples * 2);
+    expect(view.getInt16(44, true)).toBe(0);
+    expect(view.getInt16(44 + margin * 2, true)).toBeGreaterThan(0);
+    expect(view.getInt16(44 + (margin + SAMPLE_RATE - 1) * 2, true)).toBeGreaterThan(0);
+    expect(view.getInt16(44 + (expectedSamples - 1) * 2, true)).toBe(0);
+  });
+
+  it("lässt reine Stille unverändert", () => {
+    const silence = new Float32Array(2 * SAMPLE_RATE);
+    expect(trimSilence(silence)).toBe(silence);
+  });
+
+  it("begrenzt den Rand auf den Anfang und das Ende der Aufnahme", () => {
+    const samples = new Float32Array(SAMPLE_RATE).fill(0.2);
+    const trimmed = trimSilence(samples);
+    expect(trimmed).toHaveLength(SAMPLE_RATE);
+  });
+
+  it("behält Pausen zwischen zwei Sprachabschnitten bei", () => {
+    const samples = new Float32Array(6 * SAMPLE_RATE);
+    samples.fill(0.25, 2 * SAMPLE_RATE, 2.5 * SAMPLE_RATE);
+    samples.fill(0.25, 3.5 * SAMPLE_RATE, 4 * SAMPLE_RATE);
+    const trimmed = trimSilence(samples);
+    expect(trimmed).toHaveLength(2.5 * SAMPLE_RATE);
   });
 });
 

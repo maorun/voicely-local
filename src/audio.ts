@@ -87,6 +87,13 @@ const LEVEL_GAIN = 10;
 /** Whisper invents a sentence for silence, so at least this many loud windows (200 ms) must exist before transcription. */
 const SPEECH_MIN_WINDOWS = 2;
 
+function windowRms(samples: Float32Array, start: number): number {
+  let energy = 0;
+  for (let index = start; index < start + SPEECH_WINDOW_SAMPLES; index++)
+    energy += samples[index] * samples[index];
+  return Math.sqrt(energy / SPEECH_WINDOW_SAMPLES);
+}
+
 /** Return true when the samples contain enough sound to be speech. Silence and flat room noise return false. */
 export function containsSpeech(samples: Float32Array): boolean {
   let loud = 0;
@@ -95,19 +102,33 @@ export function containsSpeech(samples: Float32Array): boolean {
     start + SPEECH_WINDOW_SAMPLES <= samples.length;
     start += SPEECH_WINDOW_SAMPLES
   ) {
-    let energy = 0;
-    for (let index = start; index < start + SPEECH_WINDOW_SAMPLES; index++)
-      energy += samples[index] * samples[index];
-    if (
-      Math.sqrt(energy / SPEECH_WINDOW_SAMPLES) > SPEECH_WINDOW_RMS &&
-      ++loud >= SPEECH_MIN_WINDOWS
-    )
-      return true;
+    if (windowRms(samples, start) > SPEECH_WINDOW_RMS && ++loud >= SPEECH_MIN_WINDOWS) return true;
   }
   return false;
 }
 
-/** Prepend the pre-roll samples to the recorded frames and encode one WAV. */
+/** Trim leading and trailing silent windows while keeping a margin around speech. */
+export function trimSilence(samples: Float32Array, marginSamples = SAMPLE_RATE / 4): Float32Array {
+  let first = -1;
+  let last = -1;
+  for (
+    let start = 0;
+    start + SPEECH_WINDOW_SAMPLES <= samples.length;
+    start += SPEECH_WINDOW_SAMPLES
+  ) {
+    if (windowRms(samples, start) > SPEECH_WINDOW_RMS) {
+      if (first === -1) first = start;
+      last = start + SPEECH_WINDOW_SAMPLES;
+    }
+  }
+  if (first === -1) return samples;
+  const margin = Math.max(0, marginSamples);
+  const from = Math.max(0, first - margin);
+  const to = Math.min(samples.length, last + margin);
+  return from === 0 && to === samples.length ? samples : samples.slice(from, to);
+}
+
+/** Prepend the pre-roll samples to the recorded frames, trim outer silence, and encode one WAV. */
 export function buildRecording(
   preRoll: Float32Array,
   frames: Float32Array[],
@@ -116,7 +137,7 @@ export function buildRecording(
   const recorded = concatenate(frames);
   const samples = concatenate([preRoll, recorded]);
   return {
-    wavBase64: wavToBase64(samples, SAMPLE_RATE),
+    wavBase64: wavToBase64(trimSilence(samples), SAMPLE_RATE),
     sampleCount: samples.length,
     recordedSampleCount: recorded.length,
     speechDetected: containsSpeech(recorded),

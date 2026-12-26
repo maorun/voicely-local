@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Trim leading and trailing silence before Whisper transcription
-
-- **Rank:** Feature model. Total 32/40 (dictation 9, privacy 9, harmony 8, safety 6). Effort S. Estimate.
-- **Area:** audio, whisper, feature.
-- **Location:** `src/audio.ts` (`buildRecording`, `containsSpeech`), `src/audio.test.ts`.
-- **Problem:** Long pauses at the start or end of a recording are sent inside the WAV to Whisper. That wastes transcription time and raises the risk of Whisper hallucinating extra words at the end.
-- **Goal:** Trim leading and trailing silent windows beyond a 250 ms margin in `buildRecording` before encoding the WAV, while keeping `recordedSampleCount` unchanged for WPM calculation.
-- **Acceptance test:** Unit tests in `src/audio.test.ts` feed 3 seconds of silence around 1 second of speech and verify the encoded WAV is shorter while keeping the speech plus the 250 ms margins.
-
 ### Add a stop button to the dictation overlay in toggle mode
 
 - **Rank:** Feature model. Total 31/40 (dictation 8, privacy 9, harmony 8, safety 6). Effort S. Estimate.
