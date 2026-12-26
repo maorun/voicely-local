@@ -15,6 +15,8 @@ type LanguageRules = {
   strongOnlyFillers: string[];
   falseStart: RegExp;
   enumeration: RegExp;
+  /** Converts spoken bullet-list markers into `- ` lines at the standard and strong level. */
+  bulletList?: RegExp;
   tone: { professional: Rewrite; casual: Rewrite };
   /** Rewrites a spoken time correction such as "um 3 Uhr, ich meine 4 Uhr". */
   timeCorrections: boolean;
@@ -89,6 +91,8 @@ const germanRules: LanguageRules = {
   falseStart: /\b(?:nein|korrektur),\s+/giu,
   enumeration:
     /\b(?:erstens|zweitens|drittens|viertens|fünftens|sechstens|siebtens|achtens|neuntens|zehntens)\b\s*[:,]?\s*/giu,
+  bulletList:
+    /(?<![\p{L}\p{N}_])(?:nächster\s+(?:stich)?punkt|stichpunkt)(?![\p{L}\p{N}_])(?:[ \t]*[:,][ \t]*|[ \t]+)(?=[^\s.!?;)])/giu,
   tone: {
     professional: [
       [/\bhi\b/giu, "Guten Tag"],
@@ -170,6 +174,8 @@ const englishRules: LanguageRules = {
   falseStart: /\b(?:no|correction),\s+/giu,
   enumeration:
     /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b\s*[:,]?\s*/giu,
+  bulletList:
+    /(?<![\p{L}\p{N}_])(?:next\s+bullet(?:\s+point)?|bullet\s+point)(?![\p{L}\p{N}_])(?:[ \t]*[:,][ \t]*|[ \t]+)(?=[^\s.!?;)])/giu,
   tone: {
     professional: [
       [/\bhi\b/giu, "Dear Sir or Madam,"],
@@ -366,6 +372,7 @@ export function polishTranscript(
       /^\s*(?:\[(?:MUSIK|APPLAUSE|UNVERSTÄNDLICH|BLANK_AUDIO)\]|\((?:Musik|Applaus)\))\s*/giu,
       "",
     );
+  if (level !== "light" && rules.bulletList) text = text.replace(rules.bulletList, "\n- ");
   for (const [pattern, replacement] of rules.punctuation) text = text.replace(pattern, replacement);
   if (rules.timeCorrections && level !== "light") text = resolveTimeCorrections(text);
   if (level !== "light") text = removeFillers(text, level, rules);
@@ -642,6 +649,12 @@ function finishSentences(text: string, rules: LanguageRules | null) {
     const sentences = paragraph.split(sentenceSplitPattern).map((part) => {
       const value = part.trim();
       if (!value) return "";
+      if (value.startsWith("- ")) {
+        return value.replace(
+          /^(- )(\p{Ll})/u,
+          (_, prefix: string, letter: string) => `${prefix}${letter.toUpperCase()}`,
+        );
+      }
       const capped = value.replace(/^(\p{Ll})/u, (letter) => letter.toUpperCase());
       if (/[.!?:;—–-][)"'»”]?$/.test(capped) || capped.startsWith("•")) return capped;
       return question?.test(capped) && !statement?.test(capped) ? `${capped}?` : `${capped}.`;
