@@ -36,15 +36,6 @@ No open entry.
 - **Goal:** Add a "Fertig" button to the overlay while `phase === "listening"` in toggle mode that emits `dictation-stop` and triggers `stop()` to transcribe the recording.
 - **Acceptance test:** Unit tests in `src/dictationPhase.test.ts` show the stop button only during `listening` in toggle mode and hide it in push-to-talk or processing phases.
 
-### Add spoken parentheses, quotes and email symbols for German and English
-
-- **Rank:** Feature model. Total 30/40 (dictation 8, privacy 9, harmony 8, safety 5). Effort S. Estimate.
-- **Area:** feature, text-cleanup.
-- **Location:** `src/text.ts` (`germanPunctuation`, `englishPunctuation`), `src/text.test.ts`.
-- **Problem:** Spoken punctuation covers commas, periods and line breaks, but not parentheses ("Klammer auf" / "Klammer zu", "open parenthesis" / "close parenthesis"), quotes ("Anführungszeichen", "open quote" / "close quote") or email symbols ("Klammeraffe" / "at sign").
-- **Goal:** Add spoken rules for parentheses, quotes, slash and `@` to `germanPunctuation` and `englishPunctuation` with clean spacing around opening and closing marks.
-- **Acceptance test:** Unit tests in `src/text.test.ts` convert "Test Klammer auf wichtig Klammer zu" to "Test (wichtig)" and "hello open parenthesis note close parenthesis" to "Hello (note)".
-
 ### Paste any history entry directly into the active app
 
 - **Rank:** Feature model. Total 30/40 (dictation 8, privacy 8, harmony 8, safety 6). Effort S. Estimate.
