@@ -10,17 +10,21 @@ import {
   type HistoryExportFormat,
 } from "../history";
 
-/** Shows the local dictation history with search, open, copy and delete actions. */
+/** Shows the local dictation history with search, open, paste, copy and delete actions. */
 export default function HistoryView({
   history,
+  canPaste,
   onOpen,
+  onPaste,
   onRemove,
   onTogglePin,
   onClearAll,
   onStatus,
 }: {
   history: DictationEntry[];
+  canPaste: boolean;
   onOpen: (entry: DictationEntry) => void;
+  onPaste: (text: string) => void;
   onRemove: (id: string) => void;
   onTogglePin: (id: string) => void;
   onClearAll: () => void;
@@ -176,6 +180,17 @@ export default function HistoryView({
               </div>
               <span>
                 <button onClick={() => onOpen(entry)}>Öffnen</button>
+                <button
+                  disabled={!canPaste}
+                  title={
+                    canPaste
+                      ? "Diktat direkt in die zuvor aktive App einfügen"
+                      : "Einfügen benötigt Bedienungshilfen und eine freie App (keine aktive Aufnahme oder Umformulierung)"
+                  }
+                  onClick={() => onPaste(entry.text)}
+                >
+                  Einfügen
+                </button>
                 <button onClick={() => void writeText(entry.text)}>Kopieren</button>
                 <button aria-pressed={entry.pinned === true} onClick={() => onTogglePin(entry.id)}>
                   {entry.pinned === true ? "Lösen" : "Anheften"}

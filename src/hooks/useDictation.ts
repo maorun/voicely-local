@@ -726,14 +726,23 @@ export function useDictation({
     return target;
   }
   /** Pastes a stored history text again. The text stays in the history and the editor is unchanged. */
-  async function pasteHistoryText(value: string): Promise<boolean> {
+  async function pasteHistoryText(value: string, restoreWindow = false): Promise<boolean> {
     try {
-      setStatus("Letztes Diktat wird eingefügt …");
-      const target = await pasteIntoActiveApp(value, false);
+      const configuredTarget = pasteTargetLabel(settings.pasteTargetAppPath);
       setStatus(
-        target
-          ? `Letztes Diktat in ${target} eingefügt`
-          : "Letztes Diktat in die aktive App eingefügt",
+        restoreWindow
+          ? `Diktat wird in ${configuredTarget ?? "die zuvor aktive App"} eingefügt …`
+          : "Letztes Diktat wird eingefügt …",
+      );
+      const target = await pasteIntoActiveApp(value, restoreWindow);
+      setStatus(
+        restoreWindow
+          ? configuredTarget
+            ? `Diktat in ${configuredTarget} eingefügt`
+            : "Diktat in die zuvor aktive App eingefügt"
+          : target
+            ? `Letztes Diktat in ${target} eingefügt`
+            : "Letztes Diktat in die aktive App eingefügt",
       );
       return true;
     } catch (error) {
