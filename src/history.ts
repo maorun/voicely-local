@@ -102,6 +102,10 @@ export function addHistoryEntry(
 export function removeHistoryEntry(entries: DictationEntry[], id: string) {
   return entries.filter((entry) => entry.id !== id);
 }
+// Keep all pinned entries in their original order and remove all unpinned entries. The caller saves the result with saveHistory.
+export function removeUnpinnedEntries(entries: DictationEntry[]): DictationEntry[] {
+  return entries.filter((entry) => entry.pinned === true);
+}
 // Pin or unpin one entry. The caller saves the result with saveHistory.
 export function togglePinHistoryEntry(entries: DictationEntry[], id: string) {
   return entries.map((entry) =>

@@ -13,6 +13,7 @@ import {
   normalizeRetention,
   parseRetentionDraft,
   removeHistoryEntry,
+  removeUnpinnedEntries,
   saveHistory,
   togglePinHistoryEntry,
   wordCount,
@@ -288,6 +289,24 @@ describe("pinned history entries", () => {
       buildHistoryExport([{ ...entry("a", 0), pinned: true }, entry("b", 0)], "json"),
     );
     expect(parsed.map((record: { pinned: boolean }) => record.pinned)).toEqual([true, false]);
+  });
+
+  it("removes all unpinned entries while keeping pinned entries in order", () => {
+    const entries: DictationEntry[] = [
+      entry("u1", 0),
+      { ...entry("p1", 1), pinned: true },
+      { ...entry("u2", 2), pinned: false },
+      { ...entry("p2", 3), pinned: true },
+      { ...entry("u3", 4), pinned: "true" as unknown as boolean },
+    ];
+    const kept = removeUnpinnedEntries(entries);
+    expect(kept.map((item) => item.id)).toEqual(["p1", "p2"]);
+    expect(entries).toHaveLength(5);
+  });
+
+  it("returns an empty list from removeUnpinnedEntries when nothing is pinned", () => {
+    expect(removeUnpinnedEntries([entry("a", 0), { ...entry("b", 1), pinned: false }])).toEqual([]);
+    expect(removeUnpinnedEntries([])).toEqual([]);
   });
 });
 
