@@ -43,6 +43,7 @@ function EditorHarness({
   onAutoPaste = () => undefined,
   onCopy = () => undefined,
   onUndoRewrite = () => undefined,
+  onRepolish = () => undefined,
   onTranscribeWavFile,
 }: {
   initialText: string;
@@ -56,6 +57,7 @@ function EditorHarness({
   onAutoPaste?: () => void;
   onCopy?: () => void;
   onUndoRewrite?: () => void;
+  onRepolish?: () => void;
   onTranscribeWavFile?: () => Promise<void>;
 }) {
   const [text, setTextState] = useState(initialText);
@@ -87,6 +89,7 @@ function EditorHarness({
       toggleShortcut={async () => undefined}
       transcribeWavFile={onTranscribeWavFile ?? (async () => undefined)}
       retainCorrection={() => undefined}
+      repolish={onRepolish}
       rewrite={() => undefined}
       cancelRewrite={() => undefined}
       canUndoRewrite={undoVisible(undo)}
@@ -375,5 +378,62 @@ describe("WorkspaceView WAV file transcription", () => {
       (screen.getByRole("button", { name: "WAV-Datei transkribieren" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+});
+
+describe("WorkspaceView repolish button", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("hides Neu aufbereiten when raw is empty or whitespace-only", () => {
+    render(<EditorHarness initialText="Hallo Welt." initialRaw="" onSelection={() => undefined} />);
+    expect(screen.queryByRole("button", { name: "Neu aufbereiten" })).toBeNull();
+
+    cleanup();
+
+    render(
+      <EditorHarness
+        initialText="Hallo Welt."
+        initialRaw={"   \n  "}
+        onSelection={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Neu aufbereiten" })).toBeNull();
+  });
+
+  it("disables Neu aufbereiten while busy", () => {
+    const onRepolish = vi.fn();
+    render(
+      <EditorHarness
+        initialText="Hallo Welt."
+        initialRaw="hi danke dir"
+        busy={true}
+        onSelection={() => undefined}
+        onRepolish={onRepolish}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Neu aufbereiten" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onRepolish).not.toHaveBeenCalled();
+  });
+
+  it("invokes repolish on click when raw is present and not busy", () => {
+    const onRepolish = vi.fn();
+    render(
+      <EditorHarness
+        initialText="Hi, danke dir."
+        initialRaw="hi danke dir"
+        onSelection={() => undefined}
+        onRepolish={onRepolish}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Neu aufbereiten" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(onRepolish).toHaveBeenCalledTimes(1);
   });
 });

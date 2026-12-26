@@ -210,6 +210,7 @@ export default function App() {
         toggleShortcut={shortcutSettings.toggleShortcut}
         transcribeWavFile={dictation.transcribeWavFile}
         retainCorrection={memory.retainCorrection}
+        repolish={dictation.repolish}
         rewrite={dictation.rewrite}
         cancelRewrite={dictation.cancelRewrite}
         canUndoRewrite={dictation.canUndoRewrite}
@@ -263,6 +264,7 @@ export default function App() {
           memory.setCorrectionBaseline({ id: entry.id, polished: entry.text });
           setText(entry.text);
           dictation.setSelection(null);
+          dictation.setLastLanguage(entry.language);
           setRaw(entry.raw);
           setStatus("Diktat aus lokalem Verlauf geladen");
         }}

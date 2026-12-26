@@ -24,6 +24,7 @@ type WorkspaceViewProps = {
   toggleShortcut: () => Promise<void>;
   transcribeWavFile: () => Promise<void>;
   retainCorrection: (current: string) => void;
+  repolish: () => void;
   rewrite: (action: RewriteAction | UserAction) => void;
   cancelRewrite: () => void;
   canUndoRewrite: boolean;
@@ -61,6 +62,7 @@ export default function WorkspaceView({
   toggleShortcut,
   transcribeWavFile,
   retainCorrection,
+  repolish,
   rewrite,
   cancelRewrite,
   canUndoRewrite,
@@ -240,6 +242,17 @@ export default function WorkspaceView({
               {action.name}
             </button>
           ))}
+          {hasRaw && (
+            <button
+              type="button"
+              className="repolish"
+              onClick={repolish}
+              disabled={busy}
+              title="Roh-Transkript mit aktuellem Ton und Verarbeitungsgrad neu aufbereiten"
+            >
+              Neu aufbereiten
+            </button>
+          )}
           {rewriting && (
             <button className="cancel-rewrite" onClick={cancelRewrite}>
               Umformulieren abbrechen

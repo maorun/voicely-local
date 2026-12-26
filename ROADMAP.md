@@ -27,15 +27,6 @@ No open entry.
 
 ## Priority 2
 
-### Re-apply deterministic text cleanup when tone or processing level changes
-
-- **Rank:** Feature model. Total 28/40 (dictation 7, privacy 9, harmony 7, safety 5). Effort S. Estimate.
-- **Area:** feature, text-cleanup, ui.
-- **Location:** `src/views/WorkspaceView.tsx`, `src/hooks/useDictation.ts`, `src/App.tsx`, `src/views/WorkspaceView.test.tsx`.
-- **Problem:** Changing the tone selector in the editor card or processing level affects only the next dictation. The user cannot re-run cleanup on the current `raw` transcript with the new tone.
-- **Goal:** Add a button "Neu aufbereiten" in the editor card (visible when `raw` is non-empty and not busy) that re-runs `polishTranscript` on `raw` with the current tone, processing level, dictionary and language, pushing the previous editor text onto the rewrite undo stack.
-- **Acceptance test:** Component tests in `src/views/WorkspaceView.test.tsx` verify the button is hidden when `raw` is empty and invokes the re-polish handler when clicked.
-
 ### Convert spoken German and English bullet lists into formatted lines
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.
