@@ -501,10 +501,10 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     expect(onAddVocabularyTerm).toHaveBeenCalledWith("Tauri");
   });
 
-  it("hides + Vokabular when the editor blurs or the selection collapses", () => {
+  it("hides + Vokabular when the editor blurs", () => {
     render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
     const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
-    fireEvent.focus(editor);
+    editor.focus();
 
     editor.setSelectionRange(6, 11);
     fireEvent.select(editor);
@@ -512,8 +512,13 @@ describe("WorkspaceView add-to-vocabulary button", () => {
 
     fireEvent.blur(editor);
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+  });
 
-    fireEvent.focus(editor);
+  it("hides + Vokabular when the selection collapses", () => {
+    render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    editor.focus();
+
     editor.setSelectionRange(0, 5);
     fireEvent.select(editor);
     expect(screen.getByRole("button", { name: "+ Vokabular" })).toBeTruthy();
