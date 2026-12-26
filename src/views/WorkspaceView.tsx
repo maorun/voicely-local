@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { matchEditorShortcut } from "../editorShortcuts";
 import type { TextSelection } from "../insertAtCursor";
 import type { RewriteAction } from "../hooks/useDictation";
 import type { Settings, TranslationLanguage } from "../settings";
 import type { UserAction } from "../userActions";
 import { normalizeTerm } from "../vocabulary";
+import { diffWords } from "../wordDiff";
 
 type WorkspaceViewProps = {
   settings: Settings;
@@ -31,6 +32,7 @@ type WorkspaceViewProps = {
   cancelRewrite: () => void;
   canUndoRewrite: boolean;
   rewriteUndoCount?: number;
+  rewriteUndoBefore?: string | null;
   undoRewrite: () => void;
   autoPaste: () => void;
   copy: () => void;
@@ -70,13 +72,27 @@ export default function WorkspaceView({
   cancelRewrite,
   canUndoRewrite,
   rewriteUndoCount = canUndoRewrite ? 1 : 0,
+  rewriteUndoBefore = null,
   undoRewrite,
   autoPaste,
   copy,
 }: WorkspaceViewProps) {
   const [showRaw, setShowRaw] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
   const [selectedTerm, setSelectedTerm] = useState("");
   const hasRaw = raw.trim().length > 0;
+  const canShowDiff = canUndoRewrite && !rewriting && rewriteUndoBefore !== null;
+  const diffTokens = useMemo(
+    () =>
+      canShowDiff && showDiff && rewriteUndoBefore !== null
+        ? diffWords(rewriteUndoBefore, text)
+        : [],
+    [canShowDiff, showDiff, rewriteUndoBefore, text],
+  );
+
+  useEffect(() => {
+    if (!canShowDiff) setShowDiff(false);
+  }, [canShowDiff]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -109,6 +125,7 @@ export default function WorkspaceView({
     setSelection(null);
     setSelectedTerm("");
     setShowRaw(false);
+    setShowDiff(false);
   }
 
   return (
@@ -282,6 +299,17 @@ export default function WorkspaceView({
               {rewriteUndoCount > 1 ? `Rückgängig (${rewriteUndoCount})` : "Rückgängig"}
             </button>
           )}
+          {canShowDiff && (
+            <button
+              type="button"
+              className="toggle-diff"
+              aria-expanded={showDiff}
+              aria-controls="editor-rewrite-diff"
+              onClick={() => setShowDiff((current) => !current)}
+            >
+              {showDiff ? "Änderungen ausblenden" : "Änderungen anzeigen"}
+            </button>
+          )}
           {selectedTerm && (
             <button
               type="button"
@@ -299,6 +327,43 @@ export default function WorkspaceView({
             </span>
           )}
         </div>
+        {canShowDiff && showDiff && (
+          <div
+            id="editor-rewrite-diff"
+            className="rewrite-diff-panel"
+            role="region"
+            aria-label="Änderungen der Umformulierung"
+          >
+            <p className="label">ÄNDERUNGEN</p>
+            <div className="word-diff" aria-label="Wortvergleich">
+              {diffTokens.length === 0 ? (
+                <span className="diff-equal">—</span>
+              ) : (
+                diffTokens.map((token, index) => {
+                  if (token.kind === "removed") {
+                    return (
+                      <del key={`${index}-${token.text}`} className="diff-removed">
+                        {token.text}
+                      </del>
+                    );
+                  }
+                  if (token.kind === "added") {
+                    return (
+                      <ins key={`${index}-${token.text}`} className="diff-added">
+                        {token.text}
+                      </ins>
+                    );
+                  }
+                  return (
+                    <span key={`${index}-${token.text}`} className="diff-equal">
+                      {token.text}
+                    </span>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
         <footer>
           <span>{formatEditorCounts(text)}</span>
           <span className="output-actions">

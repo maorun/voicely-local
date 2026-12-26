@@ -7,6 +7,7 @@ import {
   EMPTY_REWRITE_UNDO,
   nextRewriteUndo,
   undoCount,
+  undoRestoreText,
   undoVisible,
   type RewriteUndo,
 } from "../rewriteUndo";
@@ -42,7 +43,7 @@ function EditorHarness({
   onSelection,
   onAutoPaste = () => undefined,
   onCopy = () => undefined,
-  onUndoRewrite = () => undefined,
+  onUndoRewrite,
   onRepolish = () => undefined,
   onAddVocabularyTerm = () => undefined,
   onTranscribeWavFile,
@@ -71,6 +72,17 @@ function EditorHarness({
     setTextState(value);
   }
 
+  function handleUndoRewrite() {
+    if (onUndoRewrite) {
+      onUndoRewrite();
+      return;
+    }
+    const restored = undoRestoreText(undo);
+    if (restored === null) return;
+    setTextState(restored);
+    setUndo((current) => nextRewriteUndo(current, { type: "undo" }));
+  }
+
   return (
     <WorkspaceView
       settings={DEFAULT_SETTINGS}
@@ -97,7 +109,8 @@ function EditorHarness({
       cancelRewrite={() => undefined}
       canUndoRewrite={undoVisible(undo)}
       rewriteUndoCount={undoCount(undo)}
-      undoRewrite={onUndoRewrite}
+      rewriteUndoBefore={undoRestoreText(undo)}
+      undoRewrite={handleUndoRewrite}
       autoPaste={onAutoPaste}
       copy={onCopy}
     />
@@ -527,5 +540,130 @@ describe("WorkspaceView add-to-vocabulary button", () => {
     editor.setSelectionRange(5, 5);
     fireEvent.select(editor);
     expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+  });
+});
+
+describe("WorkspaceView rewrite word diff", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("hides the diff toggle when rewrite undo is inactive or while rewriting", () => {
+    render(<EditorHarness initialText="Hallo Welt" onSelection={() => undefined} />);
+    expect(screen.queryByRole("button", { name: /Änderungen/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+
+    cleanup();
+
+    render(
+      <EditorHarness
+        initialText="Hallo Welt"
+        initialUndo={{ stack: ["Hallo alte Welt"], pending: null }}
+        rewriting={true}
+        onSelection={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Änderungen/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+  });
+
+  it("toggles a read-only word diff with added, removed, and unchanged tokens", () => {
+    render(
+      <EditorHarness
+        initialText="Wir treffen uns um 15 Uhr lokal."
+        initialUndo={{ stack: ["Wir treffen uns um 14 Uhr."], pending: null }}
+        onSelection={() => undefined}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Änderungen anzeigen" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+
+    fireEvent.click(toggle);
+
+    expect(toggle.textContent).toBe("Änderungen ausblenden");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const region = screen.getByRole("region", { name: "Änderungen der Umformulierung" });
+    const removed = Array.from(region.querySelectorAll(".diff-removed")).map(
+      (node) => node.textContent,
+    );
+    const added = Array.from(region.querySelectorAll(".diff-added")).map(
+      (node) => node.textContent,
+    );
+    const equal = Array.from(region.querySelectorAll(".diff-equal")).map(
+      (node) => node.textContent,
+    );
+    expect(removed).toEqual(["14", "Uhr."]);
+    expect(added).toEqual(["15", "Uhr", "lokal."]);
+    expect(equal).toEqual(["Wir", "treffen", "uns", "um"]);
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+
+    fireEvent.click(toggle);
+
+    expect(toggle.textContent).toBe("Änderungen anzeigen");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+  });
+
+  it("collapses and hides the diff panel when cleared, undone, or when rewriting starts", () => {
+    const { rerender } = render(
+      <EditorHarness
+        initialText="Neu formuliert"
+        initialUndo={{ stack: ["Alt formuliert"], pending: null }}
+        onSelection={() => undefined}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Änderungen anzeigen" }));
+    expect(screen.getByRole("region", { name: "Änderungen der Umformulierung" })).toBeTruthy();
+
+    // Starting a new rewrite hides and collapses the diff panel.
+    rerender(
+      <EditorHarness
+        initialText="Neu formuliert"
+        initialUndo={{ stack: ["Alt formuliert"], pending: null }}
+        rewriting={true}
+        onSelection={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+
+    // Returning from rewriting keeps the panel collapsed until toggled again.
+    rerender(
+      <EditorHarness
+        initialText="Neu formuliert"
+        initialUndo={{ stack: ["Alt formuliert"], pending: null }}
+        rewriting={false}
+        onSelection={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Änderungen anzeigen" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+
+    // Clicking Rückgängig restores the text and hides the diff panel.
+    fireEvent.click(screen.getByRole("button", { name: "Änderungen anzeigen" }));
+    expect(screen.getByRole("region", { name: "Änderungen der Umformulierung" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rückgängig" }));
+    expect(screen.queryByRole("button", { name: /Änderungen/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
+
+    cleanup();
+
+    // Clicking Leeren clears the editor and hides the diff panel.
+    render(
+      <EditorHarness
+        initialText="Neu formuliert"
+        initialUndo={{ stack: ["Alt formuliert"], pending: null }}
+        onSelection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Änderungen anzeigen" }));
+    expect(screen.getByRole("region", { name: "Änderungen der Umformulierung" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Leeren" }));
+    expect(screen.queryByRole("button", { name: /Änderungen/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Änderungen der Umformulierung" })).toBeNull();
   });
 });

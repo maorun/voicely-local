@@ -31,15 +31,6 @@ No open entry.
 
 ## Priority 3
 
-### Show a compact word diff between the original text and a finished rewrite
-
-- **Rank:** Feature model. Total 23/40 (dictation 5, privacy 8, harmony 5, safety 5). Effort S. Estimate.
-- **Area:** ui, llm, feature.
-- **Location:** `src/wordDiff.ts`, `src/rewriteUndo.ts`, `src/views/WorkspaceView.tsx`, `src/styles.css`, `src/rewriteUndo.test.ts`.
-- **Problem:** After a local LLM rewrite finishes, it is hard to spot subtle factual changes or dropped numbers in a longer paragraph without reading both versions side by side.
-- **Goal:** Reuse the pure word-diff helper (`src/wordDiff.ts`) and add an "Änderungen anzeigen" toggle next to "Rückgängig" (available while rewrite undo is active) that highlights added and removed words in memory only.
-- **Acceptance test:** Unit tests in `src/wordDiff.test.ts` and `src/views/WorkspaceView.test.tsx` verify added, removed and unchanged word tokens and toggling the diff view.
-
 ### Paginate the history list when more than 30 entries are stored
 
 - **Rank:** Feature model. Total 23/40 (dictation 3, privacy 8, harmony 6, safety 6). Effort S. Estimate.

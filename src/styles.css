@@ -458,9 +458,22 @@ button:disabled {
   background: var(--danger-bg);
 }
 .rewrite-actions .undo-rewrite,
-.rewrite-actions .add-vocabulary {
+.rewrite-actions .add-vocabulary,
+.rewrite-actions .toggle-diff[aria-expanded="true"] {
   border-color: var(--accent-line);
   color: var(--accent-text);
+}
+.rewrite-diff-panel {
+  margin: 0 0 13px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  max-height: 180px;
+  overflow-y: auto;
+}
+.rewrite-diff-panel .word-diff {
+  margin-top: 6px;
 }
 .editor footer {
   border-top: 1px solid var(--border);
