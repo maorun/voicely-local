@@ -6,12 +6,21 @@ export type TrayState = "idle" | "recording" | "rewriting";
 export type TrayAction = "start" | "stop" | "paste-last";
 export const TRAY_ACTION_EVENT = "tray-action";
 export const TRAY_SELECT_MICROPHONE_EVENT = "tray-select-microphone";
+export const TRAY_SELECT_LANGUAGE_EVENT = "tray-select-language";
+export const TRAY_TOGGLE_AUTO_PASTE_EVENT = "tray-toggle-auto-paste";
 
+export type TrayLanguage = "auto" | "de" | "en";
 export type TrayMicrophoneOption = { id: string; label: string };
 export type TrayMicrophonePayload = {
   devices: TrayMicrophoneOption[];
   selectedId: string;
   enabled: boolean;
+};
+export type TrayQuickSettingsPayload = {
+  language: TrayLanguage;
+  autoPasteEnabled: boolean;
+  languageEnabled: boolean;
+  autoPasteToggleEnabled: boolean;
 };
 
 /** `commandBusy` is true while a recorded voice command is transcribed or executed. */
@@ -106,6 +115,64 @@ export function resolveTrayMicrophoneSelection(
   if (!id) return null;
   if (id === "default") return "default";
   return microphones.some((device) => device.deviceId.trim() === id) ? id : null;
+}
+
+export function isTrayLanguage(value: unknown): value is TrayLanguage {
+  return value === "auto" || value === "de" || value === "en";
+}
+
+export function normalizeTrayLanguage(language: string): TrayLanguage {
+  const trimmed = language.trim();
+  return isTrayLanguage(trimmed) ? trimmed : "auto";
+}
+
+/**
+ * Builds the local-only payload for `set_tray_quick_settings`.
+ * Language switching is disabled while recording or processing; auto-paste also requires
+ * Accessibility permission.
+ */
+export function buildTrayQuickSettingsPayload({
+  language,
+  autoPasteEnabled,
+  idle,
+  accessibilityGranted,
+}: {
+  language: string;
+  autoPasteEnabled: boolean;
+  idle: boolean;
+  accessibilityGranted: boolean;
+}): TrayQuickSettingsPayload {
+  return {
+    language: normalizeTrayLanguage(language),
+    autoPasteEnabled,
+    languageEnabled: idle,
+    autoPasteToggleEnabled: idle && accessibilityGranted,
+  };
+}
+
+/**
+ * Validates a `tray-select-language` event payload and gates switching while busy or recording.
+ * Returns the accepted language code or `null` when the selection must be ignored.
+ */
+export function resolveTrayLanguageSelection(
+  language: unknown,
+  enabled: boolean,
+): TrayLanguage | null {
+  if (!enabled || typeof language !== "string") return null;
+  const trimmed = language.trim();
+  return isTrayLanguage(trimmed) ? trimmed : null;
+}
+
+/**
+ * Validates a `tray-toggle-auto-paste` event payload and gates toggling while busy, recording,
+ * or missing Accessibility permission.
+ */
+export function resolveTrayAutoPasteToggle(
+  enabled: unknown,
+  toggleEnabled: boolean,
+): boolean | null {
+  if (!toggleEnabled || typeof enabled !== "boolean") return null;
+  return enabled;
 }
 
 /** The menu entry "Letztes Diktat einfügen" needs a history entry and the Accessibility permission. */

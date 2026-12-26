@@ -2,9 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClipboardPaster } from "./clipboard";
 import {
   buildTrayMicrophonePayload,
+  buildTrayQuickSettingsPayload,
   isTrayAction,
+  isTrayLanguage,
+  normalizeTrayLanguage,
   pasteLastEnabled,
   pasteLastEntry,
+  resolveTrayAutoPasteToggle,
+  resolveTrayLanguageSelection,
   resolveTrayMicrophoneSelection,
   runPasteLastCommand,
   trayMicrophoneSwitchEnabled,
@@ -212,5 +217,75 @@ describe("tray microphone switching", () => {
     expect(resolveTrayMicrophoneSelection("default", devices, false)).toBeNull();
     expect(resolveTrayMicrophoneSelection("unknown", devices, true)).toBeNull();
     expect(resolveTrayMicrophoneSelection(undefined, devices, true)).toBeNull();
+  });
+});
+
+describe("tray quick language and auto-paste toggles", () => {
+  it("accepts only auto, de and en and falls back to auto for other values", () => {
+    expect(isTrayLanguage("auto")).toBe(true);
+    expect(isTrayLanguage("de")).toBe(true);
+    expect(isTrayLanguage("en")).toBe(true);
+    expect(isTrayLanguage("fr")).toBe(false);
+    expect(isTrayLanguage(undefined)).toBe(false);
+    expect(normalizeTrayLanguage("de")).toBe("de");
+    expect(normalizeTrayLanguage(" en ")).toBe("en");
+    expect(normalizeTrayLanguage("fr")).toBe("auto");
+    expect(normalizeTrayLanguage("")).toBe("auto");
+  });
+
+  it("builds quick settings payload with checked states and disabled gating", () => {
+    expect(
+      buildTrayQuickSettingsPayload({
+        language: "de",
+        autoPasteEnabled: true,
+        idle: true,
+        accessibilityGranted: true,
+      }),
+    ).toEqual({
+      language: "de",
+      autoPasteEnabled: true,
+      languageEnabled: true,
+      autoPasteToggleEnabled: true,
+    });
+    expect(
+      buildTrayQuickSettingsPayload({
+        language: "en",
+        autoPasteEnabled: true,
+        idle: false,
+        accessibilityGranted: true,
+      }),
+    ).toEqual({
+      language: "en",
+      autoPasteEnabled: true,
+      languageEnabled: false,
+      autoPasteToggleEnabled: false,
+    });
+    expect(
+      buildTrayQuickSettingsPayload({
+        language: "fr",
+        autoPasteEnabled: false,
+        idle: true,
+        accessibilityGranted: false,
+      }),
+    ).toEqual({
+      language: "auto",
+      autoPasteEnabled: false,
+      languageEnabled: true,
+      autoPasteToggleEnabled: false,
+    });
+  });
+
+  it("gates language selection and auto-paste toggles when disabled or invalid", () => {
+    expect(resolveTrayLanguageSelection("auto", true)).toBe("auto");
+    expect(resolveTrayLanguageSelection("de", true)).toBe("de");
+    expect(resolveTrayLanguageSelection("en", true)).toBe("en");
+    expect(resolveTrayLanguageSelection("fr", true)).toBeNull();
+    expect(resolveTrayLanguageSelection("de", false)).toBeNull();
+    expect(resolveTrayLanguageSelection(undefined, true)).toBeNull();
+
+    expect(resolveTrayAutoPasteToggle(true, true)).toBe(true);
+    expect(resolveTrayAutoPasteToggle(false, true)).toBe(false);
+    expect(resolveTrayAutoPasteToggle(true, false)).toBeNull();
+    expect(resolveTrayAutoPasteToggle("true", true)).toBeNull();
   });
 });

@@ -31,15 +31,6 @@ No open entry.
 
 ## Priority 3
 
-### Add quick language and auto-paste toggles to the menu-bar tray menu
-
-- **Rank:** Feature model. Total 25/40 (dictation 6, privacy 8, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** tray, settings, ui.
-- **Location:** `src-tauri/src/tray.rs`, `src-tauri/src/lib.rs`, `src/hooks/useTrayIntegration.ts`, `src/trayState.ts`, `src/trayState.test.ts`.
-- **Problem:** Switching between German, English and Auto-detect or toggling auto-paste temporarily requires opening the main window and navigating into settings.
-- **Goal:** Add a "Sprache" submenu (`Automatisch`, `Deutsch`, `Englisch`) and an "Automatisch einfügen" check item to the tray menu, synced with `settings` and disabled while recording or when Accessibility permission is missing.
-- **Acceptance test:** Rust unit tests in `src-tauri/src/tray.rs` and TypeScript tests in `src/trayState.test.ts` verify checked states and disabled gating during recording.
-
 ### Add a button to add selected editor words to the Whisper vocabulary
 
 - **Rank:** Feature model. Total 25/40 (dictation 6, privacy 8, harmony 6, safety 5). Effort S. Estimate.
