@@ -31,15 +31,6 @@ No open entry.
 
 ## Priority 3
 
-### Reset settings to defaults without deleting history or downloaded models
-
-- **Rank:** Feature model. Total 24/40 (dictation 3, privacy 8, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** settings, ui, privacy.
-- **Location:** `src/settings.ts`, `src/views/SettingsView.tsx`, `src/App.tsx`, `src/settings.test.ts`.
-- **Problem:** Currently the only reset option is "Alle lokalen Daten löschen", which also deletes all downloaded multi-GB models and dictation history.
-- **Goal:** Add an "Einstellungen zurücksetzen" button (with confirmation dialog) in `SettingsView.tsx` that restores `DEFAULT_SETTINGS` and re-registers default shortcuts without touching history, models or onboarding state.
-- **Acceptance test:** Unit tests verify that resetting restores `DEFAULT_SETTINGS` while leaving `voicely-dictation-history` and `voicely-onboarding-completed` untouched in `localStorage`.
-
 ### Show a compact word diff between the original text and a finished rewrite
 
 - **Rank:** Feature model. Total 23/40 (dictation 5, privacy 8, harmony 5, safety 5). Effort S. Estimate.

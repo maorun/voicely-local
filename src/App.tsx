@@ -23,7 +23,7 @@ import { pasteLastEntry } from "./trayState";
 import { useVocabulary } from "./hooks/useVocabulary";
 import { useVoiceCommands } from "./hooks/useVoiceCommands";
 import { clearLocalStorageData, runDeleteAllData } from "./localData";
-import type { Settings } from "./settings";
+import { resetSettingsToDefaults, type Settings } from "./settings";
 import type { ShortcutState } from "./shortcuts";
 import DiagnosticsView from "./views/DiagnosticsView";
 import HeroView from "./views/HeroView";
@@ -172,6 +172,37 @@ export default function App() {
     const added = change.terms[change.terms.length - 1];
     setStatus(`„${added}“ zum Whisper-Vokabular hinzugefügt`);
   }
+  async function resetSettings() {
+    const defaults = resetSettingsToDefaults();
+    const problems: string[] = [];
+    if (ready) {
+      try {
+        await registrations.shortcutRegistration.set(defaults.shortcut, (event) =>
+          shortcutActionRef.current(event.state),
+        );
+      } catch {
+        defaults.shortcut = registrations.shortcutRegistration.active ?? settings.shortcut;
+        problems.push("Diktier-Shortcut");
+      }
+      registrations.setShortcut(registrations.shortcutRegistration.active !== null);
+      try {
+        await registrations.commandShortcutRegistration.set(defaults.commandShortcut, (event) =>
+          commandShortcutActionRef.current(event.state),
+        );
+      } catch {
+        defaults.commandShortcut =
+          registrations.commandShortcutRegistration.active ?? settings.commandShortcut;
+        problems.push("Befehls-Shortcut");
+      }
+      registrations.setCommandShortcut(registrations.commandShortcutRegistration.active !== null);
+    }
+    setSettings(defaults);
+    setStatus(
+      problems.length > 0
+        ? `Einstellungen zurückgesetzt. Nicht verfügbar: ${problems.join(", ")}. Der bisherige Shortcut bleibt aktiv.`
+        : "Einstellungen auf Standardwerte zurückgesetzt.",
+    );
+  }
   // Delete the model files and the log natively, then clear the stored data and reload. The reload shows the onboarding with default settings and an empty history.
   async function deleteAllData() {
     const error = await runDeleteAllData({
@@ -265,6 +296,7 @@ export default function App() {
         vocabulary={vocabulary}
         retention={history}
         raw={raw}
+        onResetSettings={resetSettings}
         onDeleteAllData={deleteAllData}
         deleteAllDataBlocked={recording || recordingCommand || busy || rewriting}
         onRestartOnboarding={() => {

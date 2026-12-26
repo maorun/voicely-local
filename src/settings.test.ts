@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CUE_VOLUME, MAX_CUE_VOLUME, MIN_CUE_VOLUME } from "./cues";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings, type StorageLike } from "./settings";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  RESET_SETTINGS_CONFIRMATION,
+  resetSettingsToDefaults,
+  saveSettings,
+  type StorageLike,
+} from "./settings";
 
 const SETTINGS_KEY = "voicely-settings";
 const MIGRATION_KEY = "voicely-autopaste-default-v2";
@@ -257,5 +264,47 @@ describe("saveSettings", () => {
     const changed = { ...DEFAULT_SETTINGS, language: "fr", autoPasteEnabled: false };
     saveSettings(changed, storage);
     expect(loadSettings(storage)).toEqual(changed);
+  });
+});
+
+describe("resetSettingsToDefaults", () => {
+  it("restores DEFAULT_SETTINGS while keeping history and onboarding untouched", () => {
+    const historyJson = JSON.stringify([{ id: "1", text: "Hallo Welt" }]);
+    const storage = fakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({
+        language: "en",
+        tone: "casual",
+        shortcut: "CommandOrControl+Shift+X",
+        commandShortcut: "CommandOrControl+Alt+X",
+        dictionary: "foo -> bar",
+        whisperVocabulary: ["Voicely"],
+        autoPasteEnabled: false,
+        appearance: "dark",
+      }),
+      [MIGRATION_KEY]: "applied",
+      "voicely-dictation-history": historyJson,
+      "voicely-onboarding-completed": "true",
+    });
+
+    const restored = resetSettingsToDefaults(storage);
+
+    expect(restored).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings(storage)).toEqual(DEFAULT_SETTINGS);
+    expect(storage.store.get("voicely-dictation-history")).toBe(historyJson);
+    expect(storage.store.get("voicely-onboarding-completed")).toBe("true");
+    expect(RESET_SETTINGS_CONFIRMATION).toContain("Standardwerte");
+  });
+
+  it("returns a fresh clone so mutating the result does not mutate DEFAULT_SETTINGS", () => {
+    const storage = fakeStorage();
+    const restored = resetSettingsToDefaults(storage);
+
+    restored.whisperVocabulary.push("TestTerm");
+    restored.audioProcessing.noiseSuppression = false;
+    restored.customAppCommands.push({ phrase: "mail", appPath: "/System/Applications/Mail.app" });
+
+    expect(DEFAULT_SETTINGS.whisperVocabulary).toEqual([]);
+    expect(DEFAULT_SETTINGS.audioProcessing.noiseSuppression).toBe(true);
+    expect(DEFAULT_SETTINGS.customAppCommands).toEqual([]);
   });
 });

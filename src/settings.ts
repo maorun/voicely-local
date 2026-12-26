@@ -159,3 +159,23 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
 export function saveSettings(settings: Settings, storage: StorageLike = localStorage): void {
   storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
 }
+
+export const RESET_SETTINGS_CONFIRMATION =
+  "Voicely setzt alle Einstellungen auf die Standardwerte zurück. Verlauf, heruntergeladene Modelle und das abgeschlossene Onboarding bleiben erhalten. Fortfahren?";
+
+/** Saves a fresh copy of `DEFAULT_SETTINGS` without touching history, onboarding, or downloaded models. */
+export function resetSettingsToDefaults(storage: StorageLike = localStorage): Settings {
+  const defaults: Settings = {
+    ...DEFAULT_SETTINGS,
+    customAppCommands: [...DEFAULT_SETTINGS.customAppCommands],
+    audioProcessing: { ...DEFAULT_SETTINGS.audioProcessing },
+    appProfiles: [...DEFAULT_SETTINGS.appProfiles],
+    whisperVocabulary: [...DEFAULT_SETTINGS.whisperVocabulary],
+    userActions: [...DEFAULT_SETTINGS.userActions],
+    overlayPosition: DEFAULT_SETTINGS.overlayPosition
+      ? { ...DEFAULT_SETTINGS.overlayPosition }
+      : null,
+  };
+  saveSettings(defaults, storage);
+  return defaults;
+}
