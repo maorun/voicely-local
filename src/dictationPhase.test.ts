@@ -5,6 +5,9 @@ import {
   isDictationPhase,
   overlayView,
   recordingLimitWarningActive,
+  SILENCE_COUNTDOWN_THRESHOLD_SECONDS,
+  silenceCountdownLabel,
+  silenceCountdownSeconds,
 } from "./dictationPhase";
 
 describe("dictation phase", () => {
@@ -125,5 +128,40 @@ describe("overlay stop button", () => {
   it("hides the stop button outside the listening phase", () => {
     expect(overlayView("processing", undefined, "toggle").showStop).toBe(false);
     expect(overlayView("idle", undefined, "toggle").showStop).toBe(false);
+  });
+});
+
+describe("silence auto-stop countdown", () => {
+  it("returns 3, 2, 1 only during the final 3 seconds before auto-stop", () => {
+    expect(SILENCE_COUNTDOWN_THRESHOLD_SECONDS).toBe(3);
+    expect(silenceCountdownSeconds(0, 12)).toBeNull();
+    expect(silenceCountdownSeconds(8_999, 12)).toBeNull();
+    expect(silenceCountdownSeconds(9_000, 12)).toBe(3);
+    expect(silenceCountdownSeconds(9_999, 12)).toBe(3);
+    expect(silenceCountdownSeconds(10_000, 12)).toBe(2);
+    expect(silenceCountdownSeconds(10_999, 12)).toBe(2);
+    expect(silenceCountdownSeconds(11_000, 12)).toBe(1);
+    expect(silenceCountdownSeconds(11_999, 12)).toBe(1);
+    expect(silenceCountdownSeconds(12_000, 12)).toBeNull();
+    expect(silenceCountdownSeconds(15_000, 12)).toBeNull();
+  });
+
+  it("hides the countdown when silence detection is disabled or inputs are invalid", () => {
+    expect(silenceCountdownSeconds(0, 0)).toBeNull();
+    expect(silenceCountdownSeconds(9_000, 0)).toBeNull();
+    expect(silenceCountdownSeconds(9_000, -5)).toBeNull();
+    expect(silenceCountdownSeconds(-100, 12)).toBeNull();
+    expect(silenceCountdownSeconds(Number.NaN, 12)).toBeNull();
+    expect(silenceCountdownSeconds(9_000, Number.NaN)).toBeNull();
+  });
+
+  it("formats the label only for 1 to 3 remaining seconds and hides it when reset", () => {
+    expect(silenceCountdownLabel(3)).toBe("Stoppt bei Stille in 3 s");
+    expect(silenceCountdownLabel(2)).toBe("Stoppt bei Stille in 2 s");
+    expect(silenceCountdownLabel(1)).toBe("Stoppt bei Stille in 1 s");
+    expect(silenceCountdownLabel(null)).toBeNull();
+    expect(silenceCountdownLabel(0)).toBeNull();
+    expect(silenceCountdownLabel(4)).toBeNull();
+    expect(silenceCountdownLabel(-1)).toBeNull();
   });
 });

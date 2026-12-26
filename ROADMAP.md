@@ -36,15 +36,6 @@ No open entry.
 - **Goal:** Add a reusable pure word-diff helper (`src/wordDiff.ts`) and a local "Diktat-Training" mode with short German and English practice rounds (built-in sentences or user-entered phrases). In each round, the user speaks the prompt, compares the transcript with the target via the word diff, corrects mistakes and saves the resulting `spoken => written` dictionary rule or Whisper vocabulary term locally with one click (and optionally forwards corrections to local Hindsight when enabled), repeating rounds until the match score is high. Training rounds write no history entry and trigger no auto-paste.
 - **Acceptance test:** Unit tests in `src/wordDiff.test.ts` and `src/training.test.ts` compute word diffs and word-match accuracy between a target prompt and transcript, extract suggested `spoken => written` dictionary pairs from user corrections and verify that training rounds leave the history untouched.
 
-### Show the silence auto-stop countdown in the dictation overlay
-
-- **Rank:** Feature model. Total 26/40 (dictation 6, privacy 9, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** feature, overlay, audio.
-- **Location:** `src/hooks/useDictation.ts` (`handleAudioLevel`), `src/dictationPhase.ts`, `src/DictationOverlay.tsx`, `src/dictationPhase.test.ts`.
-- **Problem:** When toggle silence detection is active (default 12 seconds), the user gets no visual cue that silence is counting down and the recording is about to stop on its own.
-- **Goal:** Emit the remaining silence seconds (only in the last 3 seconds before auto-stop) to the overlay and display "Stoppt bei Stille in N s" while silent, clearing immediately when speech resumes.
-- **Acceptance test:** Unit tests in `src/dictationPhase.test.ts` show the countdown label only for 1 to 3 remaining seconds and hide it when silence resets.
-
 ### Add an optional default rewrite action to each app profile
 
 - **Rank:** Feature model. Total 26/40 (dictation 7, privacy 8, harmony 6, safety 5). Effort M. Estimate.

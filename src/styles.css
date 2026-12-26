@@ -1249,6 +1249,18 @@ body.overlay-body {
   font: 600 10px "DM Mono";
   color: var(--danger-text);
 }
+.dictation-overlay .overlay-silence-countdown {
+  margin: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--danger-border);
+  border-radius: 999px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font: 600 10px "DM Mono";
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 @media (prefers-reduced-motion: reduce) {
   .overlay-spinner,
   .processing {
