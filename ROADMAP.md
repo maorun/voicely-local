@@ -72,15 +72,6 @@ No open entry.
 - **Goal:** Add a local Tauri command `list_running_applications` using `lsappinfo` (no Automation permission needed) and a dropdown or datalist in `AppProfilesSettings.tsx` so the user can pick a running app name with one click while still allowing manual entry.
 - **Acceptance test:** A Rust unit test in `src-tauri/src/paste.rs` parses sample `lsappinfo` process-list output into sorted unique application names without duplicates or empty entries.
 
-### Check free disk space before starting a model download
-
-- **Rank:** Feature model. Total 27/40 (dictation 5, privacy 9, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** whisper, llm, fix.
-- **Location:** `src-tauri/src/models.rs`, `src/views/ModelManager.tsx`.
-- **Problem:** Starting a multi-GB download (for example Qwen3 14B at 8.9 GB) without enough free disk space fails only after writing gigabytes into a `.part` file.
-- **Goal:** Check available disk space in the model directory before opening the network request, requiring the remaining download bytes plus a 512 MB safety margin, and return a clear German error message when space is insufficient.
-- **Acceptance test:** A Rust unit test in `src-tauri/src/models.rs` rejects downloads when available bytes are below `remaining + margin` and allows them when enough space exists.
-
 ### Add a local dictation training mode with guided practice rounds
 
 - **Rank:** Feature model. Total 27/40 (dictation 8, privacy 9, harmony 6, safety 4). Effort M. Estimate.
