@@ -31,15 +31,6 @@ No open entry.
 
 ## Priority 3
 
-### Paginate the history list when more than 30 entries are stored
-
-- **Rank:** Feature model. Total 23/40 (dictation 3, privacy 8, harmony 6, safety 6). Effort S. Estimate.
-- **Area:** history, ui, tech-debt.
-- **Location:** `src/views/HistoryView.tsx`, `src/history.ts`, `src/history.test.ts`.
-- **Problem:** `HistoryView` renders every matching entry at once. With `historyMaxEntries` up to 1 000, rendering hundreds of DOM articles makes scrolling and searching sluggish.
-- **Goal:** Show the first 30 visible entries by default with a "Mehr anzeigen" button that loads 30 more at a time (while Markdown and JSON export continue to export all matching filtered entries).
-- **Acceptance test:** Unit tests verify pagination slicing and that search or filter changes reset the page count cleanly.
-
 ### Add a search input to filter settings sections
 
 - **Rank:** Feature model. Total 23/40 (dictation 4, privacy 9, harmony 5, safety 5). Effort S. Estimate.

@@ -1,12 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   buildHistoryExport,
   computeDailyStats,
   filterHistory,
   hasDistinctRawTranscript,
+  HISTORY_PAGE_SIZE,
   historyLanguages,
+  paginateHistory,
   type DictationEntry,
   type HistoryExportFormat,
 } from "../history";
@@ -36,8 +38,12 @@ export default function HistoryView({
   const [historyQuery, setHistoryQuery] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [languageFilter, setLanguageFilter] = useState("");
+  const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
+  useEffect(() => {
+    setVisibleCount(HISTORY_PAGE_SIZE);
+  }, [historyQuery, pinnedOnly, languageFilter]);
   const languages = useMemo(() => historyLanguages(history), [history]);
   const activeLanguage = languages.includes(languageFilter) ? languageFilter : "";
   const hasActiveFilter = Boolean(historyQuery.trim() || pinnedOnly || activeLanguage);
@@ -53,6 +59,11 @@ export default function HistoryView({
       }),
     [history, historyQuery, pinnedOnly, activeLanguage],
   );
+  const {
+    items: paginatedHistory,
+    remaining,
+    hasMore,
+  } = useMemo(() => paginateHistory(visibleHistory, visibleCount), [visibleHistory, visibleCount]);
   const dailyStats = useMemo(() => computeDailyStats(history).slice(0, 7), [history]);
   // Export the visible entries. Rust opens the save dialog and writes the file, so the WebView never picks the path.
   async function exportEntries(format: HistoryExportFormat) {
@@ -185,7 +196,7 @@ export default function HistoryView({
       </div>
       {visibleHistory.length ? (
         <div className="history-list">
-          {visibleHistory.map((entry) => (
+          {paginatedHistory.map((entry) => (
             <article className="history-entry" key={entry.id}>
               <div>
                 <div className="history-meta">
@@ -233,6 +244,15 @@ export default function HistoryView({
               </span>
             </article>
           ))}
+          {hasMore && (
+            <button
+              type="button"
+              className="history-load-more"
+              onClick={() => setVisibleCount((count) => count + HISTORY_PAGE_SIZE)}
+            >
+              {`Mehr anzeigen (${remaining} weitere)`}
+            </button>
+          )}
         </div>
       ) : (
         <p className="history-empty">

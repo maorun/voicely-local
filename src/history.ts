@@ -168,6 +168,22 @@ export function filterHistory(
   });
 }
 
+export const HISTORY_PAGE_SIZE = 30;
+
+// Slice filtered history entries for incremental rendering without mutating the input array.
+export function paginateHistory<T>(
+  entries: readonly T[],
+  visibleCount: number,
+): { items: T[]; remaining: number; hasMore: boolean } {
+  const limit =
+    Number.isFinite(visibleCount) && visibleCount > 0
+      ? Math.floor(visibleCount)
+      : HISTORY_PAGE_SIZE;
+  const items = entries.slice(0, limit);
+  const remaining = Math.max(0, entries.length - items.length);
+  return { items, remaining, hasMore: remaining > 0 };
+}
+
 export type HistoryExportFormat = "markdown" | "json";
 
 // The export holds text and metadata only. It never holds an audio field.
