@@ -250,3 +250,75 @@ describe("useDictation auto-copy", () => {
     expect(statuses).not.toContain("Fertig — in die Zwischenablage kopiert");
   });
 });
+
+describe("useDictation repolish", () => {
+  afterEach(() => {
+    cleanup();
+    invokeMock.mockClear();
+  });
+
+  it("re-runs cleanup on raw with updated settings and pushes previous text to undo", () => {
+    const statuses: string[] = [];
+    const { result, rerender } = renderHook(
+      ({ settings }: { settings: Settings }) =>
+        useDictation({
+          settings,
+          systemStatus: null,
+          activeMemory: null,
+          microphonePermission: "granted",
+          onboarding: false,
+          recordingCommand: false,
+          setStatus: (value) => {
+            if (typeof value === "string") statuses.push(value);
+          },
+          addHistoryItem: () => undefined,
+          retainCorrection: () => undefined,
+          setCorrectionBaseline: () => undefined,
+        }),
+      { initialProps: { settings: testSettings({ tone: "neutral", language: "de" }) } },
+    );
+
+    act(() => {
+      result.current.setRaw("hi danke dir");
+      result.current.setText("Hi danke dir.");
+      result.current.setLastLanguage("de");
+    });
+
+    rerender({ settings: testSettings({ tone: "professional", language: "de" }) });
+
+    act(() => {
+      result.current.repolish();
+    });
+
+    expect(result.current.text).toBe("Guten Tag Vielen Dank.");
+    expect(result.current.canUndoRewrite).toBe(true);
+    expect(statuses).toContain("Text mit aktuellen Einstellungen neu aufbereitet");
+
+    act(() => {
+      result.current.undoRewrite();
+    });
+
+    expect(result.current.text).toBe("Hi danke dir.");
+    expect(result.current.canUndoRewrite).toBe(false);
+  });
+
+  it("does nothing when raw is empty", () => {
+    const statuses: string[] = [];
+    const { result } = renderDictation(testSettings({ tone: "professional" }), {
+      setStatus: (value) => {
+        if (typeof value === "string") statuses.push(value);
+      },
+    });
+
+    act(() => {
+      result.current.setText("Manueller Text");
+    });
+    act(() => {
+      result.current.repolish();
+    });
+
+    expect(result.current.text).toBe("Manueller Text");
+    expect(result.current.canUndoRewrite).toBe(false);
+    expect(statuses).toEqual([]);
+  });
+});

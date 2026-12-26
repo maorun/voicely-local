@@ -143,10 +143,14 @@ export function useDictation({
   textRef.current = text;
   // Last known cursor or selection of the editor. Memory only. A dictation by shortcut finishes while the editor has no focus.
   const selectionRef = useRef<TextSelection | null>(null);
+  const lastLanguageRef = useRef<string | null>(null);
   const insertEnabledRef = useRef(settings.insertAtCursorEnabled);
   insertEnabledRef.current = settings.insertAtCursorEnabled;
   const setSelection = useCallback((selection: TextSelection | null) => {
     selectionRef.current = selection;
+  }, []);
+  const setLastLanguage = useCallback((language: string | null) => {
+    lastLanguageRef.current = language;
   }, []);
   // A user edit, a history load or another outside change drops the undo state. Internal streaming uses `setTextState`.
   const sendUndoEvent = useCallback(
@@ -294,6 +298,7 @@ export function useDictation({
         editorHoldsOnlyDictation(placed.text, polished) ? { id: entryId, polished } : null,
       );
       setRaw(output);
+      lastLanguageRef.current = detectedLanguage;
       sendUndoEvent({ type: "dictation" });
       selectionRef.current = { start: placed.cursor, end: placed.cursor };
       setTextState(placed.text);
@@ -844,9 +849,43 @@ export function useDictation({
     }
   }
 
+  /** Re-runs deterministic text cleanup on the current raw transcript with the active tone, processing level and dictionary. */
+  const repolish = useCallback(() => {
+    if (!raw.trim() || busy || recording) return;
+    const language =
+      lastLanguageRef.current || (settings.language === "auto" ? "de" : settings.language);
+    const next = polishTranscript(
+      raw,
+      settings.tone,
+      settings.processing,
+      settings.dictionary,
+      language,
+    );
+    if (next === textRef.current) {
+      setStatus("Text entspricht bereits den aktuellen Einstellungen");
+      return;
+    }
+    sendUndoEvent({ type: "start", source: textRef.current });
+    sendUndoEvent({ type: "complete", result: next });
+    selectionRef.current = null;
+    setTextState(next);
+    setStatus("Text mit aktuellen Einstellungen neu aufbereitet");
+  }, [
+    busy,
+    raw,
+    recording,
+    sendUndoEvent,
+    setStatus,
+    settings.dictionary,
+    settings.language,
+    settings.processing,
+    settings.tone,
+  ]);
+
   return {
     raw,
     setRaw,
+    setLastLanguage,
     text,
     setText,
     setSelection,
@@ -865,6 +904,7 @@ export function useDictation({
     copy,
     autoPaste,
     pasteHistoryText,
+    repolish,
     rewrite,
     cancelRewrite,
     canUndoRewrite: !busy && !recording && undoVisible(rewriteUndo),
