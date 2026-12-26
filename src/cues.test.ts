@@ -1,18 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  clampCueVolume,
   CUE_TIMEOUT_MARGIN_MS,
   CUE_TONES,
   createCuePlayer,
+  DEFAULT_CUE_VOLUME,
+  MAX_CUE_VOLUME,
+  MIN_CUE_VOLUME,
   preRollStreamWanted,
   selectPreRoll,
 } from "./cues";
 
 function recorder() {
-  const tones: Array<[number, number]> = [];
+  const tones: Array<[number, number, number | undefined]> = [];
   return {
     tones,
-    output: async (frequencyHz: number, durationMs: number) => {
-      tones.push([frequencyHz, durationMs]);
+    output: async (frequencyHz: number, durationMs: number, volume?: number) => {
+      tones.push([frequencyHz, durationMs, volume]);
     },
   };
 }
@@ -21,7 +25,9 @@ describe("createCuePlayer", () => {
   it("plays the start tone once with the setting on", async () => {
     const out = recorder();
     await createCuePlayer(() => true, out.output)("start");
-    expect(out.tones).toEqual([[CUE_TONES.start.frequencyHz, CUE_TONES.start.durationMs]]);
+    expect(out.tones).toEqual([
+      [CUE_TONES.start.frequencyHz, CUE_TONES.start.durationMs, DEFAULT_CUE_VOLUME],
+    ]);
   });
 
   it("plays no tone with the setting off", async () => {
@@ -39,7 +45,29 @@ describe("createCuePlayer", () => {
     await play("start");
     on = true;
     await play("stop");
-    expect(out.tones).toEqual([[CUE_TONES.stop.frequencyHz, CUE_TONES.stop.durationMs]]);
+    expect(out.tones).toEqual([
+      [CUE_TONES.stop.frequencyHz, CUE_TONES.stop.durationMs, DEFAULT_CUE_VOLUME],
+    ]);
+  });
+
+  it("passes the configured and clamped volume to the tone output", async () => {
+    const out = recorder();
+    let volume = 0.35;
+    const play = createCuePlayer(
+      () => true,
+      out.output,
+      () => volume,
+    );
+    await play("start");
+    volume = 0.9;
+    await play("stop");
+    volume = -0.2;
+    await play("start");
+    expect(out.tones).toEqual([
+      [CUE_TONES.start.frequencyHz, CUE_TONES.start.durationMs, 0.35],
+      [CUE_TONES.stop.frequencyHz, CUE_TONES.stop.durationMs, MAX_CUE_VOLUME],
+      [CUE_TONES.start.frequencyHz, CUE_TONES.start.durationMs, MIN_CUE_VOLUME],
+    ]);
   });
 
   it("clears the timeout after a normal tone", async () => {
@@ -81,6 +109,32 @@ describe("createCuePlayer", () => {
       },
     );
     await expect(play("start")).resolves.toBeUndefined();
+  });
+});
+
+describe("clampCueVolume", () => {
+  it("keeps finite values within bounds", () => {
+    expect(clampCueVolume(MIN_CUE_VOLUME)).toBe(MIN_CUE_VOLUME);
+    expect(clampCueVolume(DEFAULT_CUE_VOLUME)).toBe(DEFAULT_CUE_VOLUME);
+    expect(clampCueVolume(0.3)).toBe(0.3);
+    expect(clampCueVolume(MAX_CUE_VOLUME)).toBe(MAX_CUE_VOLUME);
+  });
+
+  it("clamps out-of-range numbers into the allowed gain range", () => {
+    expect(clampCueVolume(-1)).toBe(MIN_CUE_VOLUME);
+    expect(clampCueVolume(0)).toBe(MIN_CUE_VOLUME);
+    expect(clampCueVolume(0.01)).toBe(MIN_CUE_VOLUME);
+    expect(clampCueVolume(0.8)).toBe(MAX_CUE_VOLUME);
+    expect(clampCueVolume(5)).toBe(MAX_CUE_VOLUME);
+  });
+
+  it("returns the default volume for non-finite or non-numeric values", () => {
+    expect(clampCueVolume(Number.NaN)).toBe(DEFAULT_CUE_VOLUME);
+    expect(clampCueVolume(Number.POSITIVE_INFINITY)).toBe(DEFAULT_CUE_VOLUME);
+    expect(clampCueVolume(Number.NEGATIVE_INFINITY)).toBe(DEFAULT_CUE_VOLUME);
+    expect(clampCueVolume(undefined)).toBe(DEFAULT_CUE_VOLUME);
+    expect(clampCueVolume(null)).toBe(DEFAULT_CUE_VOLUME);
+    expect(clampCueVolume("0.2")).toBe(DEFAULT_CUE_VOLUME);
   });
 });
 

@@ -40,15 +40,6 @@ No open entry.
 - **Goal:** When the user selects a single short term (1 to 64 characters) in the editor textarea, show a compact "+ Vokabular" button that calls `addTerm` and shows a confirmation status.
 - **Acceptance test:** Component tests in `src/views/WorkspaceView.test.tsx` verify the button appears only for a valid non-empty selection and calls the vocabulary handler with the selected text.
 
-### Configure the recording start and stop tone volume
-
-- **Rank:** Feature model. Total 24/40 (dictation 4, privacy 9, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** audio, settings, ui.
-- **Location:** `src/cues.ts` (`webAudioTone`, `createCuePlayer`), `src/cues.test.ts`, `src/settings.ts`, `src/settingsTransfer.ts`, `src/views/SettingsView.tsx`.
-- **Problem:** `webAudioTone` plays at a fixed gain of `0.15`. On headphones that can feel too loud, while on quiet laptop speakers it can be hard to hear.
-- **Goal:** Add a `recordingSoundVolume` setting (`0.05` to `0.5`, default `0.15`) with a range slider and "Testton" button in `SettingsView.tsx` when the recording sound is enabled.
-- **Acceptance test:** Unit tests in `src/cues.test.ts` and `src/settings.test.ts` clamp out-of-range volume values and pass the configured gain to the tone output.
-
 ### Reset settings to defaults without deleting history or downloaded models
 
 - **Rank:** Feature model. Total 24/40 (dictation 3, privacy 8, harmony 7, safety 6). Effort S. Estimate.

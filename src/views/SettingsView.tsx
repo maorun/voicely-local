@@ -1,4 +1,11 @@
 import type { AudioProcessing } from "../audio";
+import {
+  clampCueVolume,
+  createCuePlayer,
+  MAX_CUE_VOLUME,
+  MIN_CUE_VOLUME,
+  webAudioTone,
+} from "../cues";
 import AppProfilesSettings from "../AppProfilesSettings";
 import UserActionsSettings from "../UserActionsSettings";
 import DictionaryEditor from "../DictionaryEditor";
@@ -121,6 +128,7 @@ export default function SettingsView({
     loadVocabularySuggestions,
   } = vocabulary;
   const promptBudget = vocabularyBudget(settings.dictionary, settings.whisperVocabulary);
+  const cueVolumePercent = Math.round((settings.recordingSoundVolume / MAX_CUE_VOLUME) * 100);
   const { retentionDraft, setRetentionDraft, commitRetentionDraft } = retention;
   return (
     <section className="settings">
@@ -241,6 +249,37 @@ export default function SettingsView({
             wird nie mit aufgenommen. Bei aktivem Ton bleibt der Vorlauf-Puffer aus.
           </span>
         </label>
+        {settings.recordingSoundEnabled && (
+          <div className="cue-volume-setting">
+            <label className="shortcut-setting">
+              Signalton-Lautstärke ({cueVolumePercent} %)
+              <input
+                type="range"
+                min={MIN_CUE_VOLUME}
+                max={MAX_CUE_VOLUME}
+                step={0.05}
+                value={settings.recordingSoundVolume}
+                onChange={(event) =>
+                  update("recordingSoundVolume", clampCueVolume(Number(event.target.value)))
+                }
+                aria-label="Signalton-Lautstärke"
+              />
+            </label>
+            <button
+              type="button"
+              className="refresh-microphones"
+              onClick={() =>
+                void createCuePlayer(
+                  () => true,
+                  webAudioTone,
+                  () => settings.recordingSoundVolume,
+                )("start")
+              }
+            >
+              Testton
+            </button>
+          </div>
+        )}
         <label className="wifi-only">
           <input
             type="checkbox"

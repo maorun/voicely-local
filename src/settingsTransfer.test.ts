@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CUE_VOLUME, MAX_CUE_VOLUME, MIN_CUE_VOLUME } from "./cues";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 import {
   applyImportedSettings,
@@ -236,6 +237,22 @@ describe("recording sound", () => {
     expect(off.settings.recordingSoundEnabled).toBe(false);
     const wrong = imported(wrap({ recordingSoundEnabled: "no" }));
     expect(wrong.settings.recordingSoundEnabled).toBe(DEFAULT_SETTINGS.recordingSoundEnabled);
+  });
+
+  it("round-trips and clamps recordingSoundVolume", () => {
+    const exported = imported(
+      buildSettingsExport({ ...DEFAULT_SETTINGS, recordingSoundVolume: 0.35 }),
+    );
+    expect(exported.settings.recordingSoundVolume).toBe(0.35);
+    expect(imported(wrap({ recordingSoundVolume: 0.01 })).settings.recordingSoundVolume).toBe(
+      MIN_CUE_VOLUME,
+    );
+    expect(imported(wrap({ recordingSoundVolume: 0.9 })).settings.recordingSoundVolume).toBe(
+      MAX_CUE_VOLUME,
+    );
+    expect(imported(wrap({ recordingSoundVolume: "loud" })).settings.recordingSoundVolume).toBe(
+      DEFAULT_CUE_VOLUME,
+    );
   });
 });
 

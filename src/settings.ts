@@ -1,6 +1,7 @@
 import { sanitizeProfiles, type AppProfile } from "./appProfiles";
 import type { AudioProcessing } from "./audio";
 import { DEFAULT_MEMORY_URL } from "./correctionMemory";
+import { clampCueVolume, DEFAULT_CUE_VOLUME } from "./cues";
 import type { ProcessingLevel } from "./text";
 import { sanitizeUserActions, type UserAction } from "./userActions";
 import { normalizeTerms } from "./vocabulary";
@@ -66,6 +67,7 @@ export type Settings = {
   correctionMemoryUrl: string;
   preRollEnabled: boolean;
   recordingSoundEnabled: boolean;
+  recordingSoundVolume: number;
   appProfiles: AppProfile[];
   historyMaxEntries: number;
   historyMaxAgeDays: number;
@@ -109,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   correctionMemoryUrl: DEFAULT_MEMORY_URL,
   preRollEnabled: false,
   recordingSoundEnabled: true,
+  recordingSoundVolume: DEFAULT_CUE_VOLUME,
   appProfiles: [],
   historyMaxEntries: 100,
   historyMaxAgeDays: 0,
@@ -141,6 +144,7 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   if (!MAX_RECORDING_MINUTES_OPTIONS.includes(loaded.maxRecordingMinutes))
     loaded.maxRecordingMinutes = 10;
   if (typeof loaded.autoCopyEnabled !== "boolean") loaded.autoCopyEnabled = false;
+  loaded.recordingSoundVolume = clampCueVolume(loaded.recordingSoundVolume);
   if (typeof loaded.pasteTargetAppPath !== "string") loaded.pasteTargetAppPath = "";
   if (!OVERLAY_PLACEMENTS.includes(loaded.overlayPlacement))
     loaded.overlayPlacement = "activeWindow";

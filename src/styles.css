@@ -679,6 +679,26 @@ button:disabled {
   color: var(--subtle);
   margin: 3px 0 0 20px;
 }
+.cue-volume-setting {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 4px 0 8px 20px;
+}
+.cue-volume-setting .shortcut-setting {
+  flex: 1;
+  margin: 0;
+}
+.cue-volume-setting input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent-line);
+}
+.cue-volume-setting .refresh-microphones {
+  margin: 0;
+  white-space: nowrap;
+}
 .toast {
   position: fixed;
   right: 22px;
