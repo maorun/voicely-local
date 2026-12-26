@@ -29,9 +29,12 @@ import {
 } from "../correctionMemory";
 import {
   DICTATION_PHASE_EVENT,
+  DICTATION_SILENCE_COUNTDOWN_EVENT,
   formatProfileLabel,
+  silenceCountdownSeconds,
   type DictationPhase,
   type DictationPhaseEvent,
+  type DictationSilenceCountdownEvent,
 } from "../dictationPhase";
 import { disposeWhenUnmounted } from "../events";
 import type { DictationEntry } from "../history";
@@ -172,7 +175,14 @@ export function useDictation({
   const stopRef = useRef<Recording | null>(null);
   const preRollRef = useRef<Capture | null>(null);
   const silenceStartedAtRef = useRef<number | null>(null);
+  const silenceCountdownRef = useRef<number | null>(null);
   const autoStoppingRef = useRef(false);
+  const setSilenceCountdown = useCallback((remainingSeconds: number | null) => {
+    if (silenceCountdownRef.current === remainingSeconds) return;
+    silenceCountdownRef.current = remainingSeconds;
+    const payload: DictationSilenceCountdownEvent = { remainingSeconds };
+    void emit(DICTATION_SILENCE_COUNTDOWN_EVENT, payload);
+  }, []);
   // Cancels the maximum-recording-length timer. Set while a toggle recording runs, cleared on every stop.
   const recordingLimitCancelRef = useRef<(() => void) | null>(null);
   const rewriteRequestRef = useRef<string | null>(null);
@@ -334,6 +344,7 @@ export function useDictation({
     recordingKindRef.current = null;
     pendingStopRef.current = null;
     silenceStartedAtRef.current = null;
+    setSilenceCountdown(null);
     autoStoppingRef.current = false;
     recordingLimitCancelRef.current?.();
     recordingLimitCancelRef.current = null;
@@ -431,7 +442,7 @@ export function useDictation({
       void invoke("hide_dictation_overlay");
       emitDictationPhase("idle");
     }
-  }, [settings, systemStatus, transcribeAndCommit]);
+  }, [setSilenceCountdown, settings, systemStatus, transcribeAndCommit]);
   const transcribeWavFile = useCallback(async () => {
     if (busy || recording || stopRef.current || recordingKindRef.current) return;
     let picked: PickedWavFile | null;
@@ -488,6 +499,7 @@ export function useDictation({
     const recorder = stopRef.current;
     if (!recorder || recordingKindRef.current !== "dictation") return;
     silenceStartedAtRef.current = null;
+    setSilenceCountdown(null);
     autoStoppingRef.current = false;
     recordingLimitCancelRef.current?.();
     recordingLimitCancelRef.current = null;
@@ -506,7 +518,7 @@ export function useDictation({
         emitDictationPhase("idle");
       }
     }
-  }, []);
+  }, [setSilenceCountdown]);
   // One cancel action for the Escape key of both windows and the overlay button.
   cancelRef.current = () => {
     const target = cancelTarget({
@@ -553,26 +565,31 @@ export function useDictation({
         busy
       ) {
         silenceStartedAtRef.current = null;
+        setSilenceCountdown(null);
         return;
       }
       if (level > 0.025) {
         silenceStartedAtRef.current = null;
+        setSilenceCountdown(null);
         return;
       }
+      const now = Date.now();
       if (silenceStartedAtRef.current === null) {
-        silenceStartedAtRef.current = Date.now();
+        silenceStartedAtRef.current = now;
+        setSilenceCountdown(silenceCountdownSeconds(0, settings.silenceSeconds));
         return;
       }
-      if (
-        !autoStoppingRef.current &&
-        Date.now() - silenceStartedAtRef.current >= settings.silenceSeconds * 1000
-      ) {
+      const silentElapsedMs = now - silenceStartedAtRef.current;
+      if (!autoStoppingRef.current && silentElapsedMs >= settings.silenceSeconds * 1000) {
         autoStoppingRef.current = true;
+        setSilenceCountdown(null);
         setStatus(`${settings.silenceSeconds} Sekunden Stille erkannt — Aufnahme wird beendet …`);
         void stop();
+        return;
       }
+      setSilenceCountdown(silenceCountdownSeconds(silentElapsedMs, settings.silenceSeconds));
     },
-    [busy, settings.recordingMode, settings.silenceSeconds, stop],
+    [busy, setSilenceCountdown, setStatus, settings.recordingMode, settings.silenceSeconds, stop],
   );
   const startRecording = useCallback(async () => {
     if (stopRef.current || recordingKindRef.current || busy) return;
@@ -589,6 +606,7 @@ export function useDictation({
     let preRoll: Capture | undefined;
     try {
       silenceStartedAtRef.current = null;
+      setSilenceCountdown(null);
       autoStoppingRef.current = false;
       const idleCapture = preRollRef.current;
       preRollRef.current = null;
@@ -678,6 +696,7 @@ export function useDictation({
     settings.overlayPlacement,
     settings.overlayPosition,
     playCue,
+    setSilenceCountdown,
     stop,
   ]);
   // Pre-roll: keep ~1 s of microphone audio in memory only while the app is idle. A start moves the open stream into the recording,

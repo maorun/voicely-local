@@ -24,8 +24,17 @@ export type DictationPhaseEvent = {
   recordingMode?: RecordingMode;
 };
 
+export const DICTATION_SILENCE_COUNTDOWN_EVENT = "dictation-silence-countdown";
+
+export type DictationSilenceCountdownEvent = {
+  remainingSeconds: number | null;
+};
+
 /** The overlay shows the maximum-length warning this long before the recording stops itself. */
 export const RECORDING_LIMIT_WARNING_MS = 30_000;
+
+/** The overlay shows the silence auto-stop countdown only during the final 3 seconds of silence. */
+export const SILENCE_COUNTDOWN_THRESHOLD_SECONDS = 3;
 
 export type OverlayView = {
   label: string;
@@ -119,4 +128,35 @@ export function formatElapsed(milliseconds: number): string {
   const total =
     Number.isFinite(milliseconds) && milliseconds > 0 ? Math.floor(milliseconds / 1000) : 0;
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Returns the remaining silence countdown seconds (`1`, `2`, or `3`) when auto-stop silence
+ * detection is configured (`silenceLimitSeconds > 0`) and remaining silence time is between
+ * `0` (exclusive) and `3000 ms` (inclusive); returns `null` otherwise.
+ */
+export function silenceCountdownSeconds(
+  silentElapsedMs: number,
+  silenceLimitSeconds: number,
+): number | null {
+  if (
+    !Number.isFinite(silentElapsedMs) ||
+    !Number.isFinite(silenceLimitSeconds) ||
+    silenceLimitSeconds <= 0 ||
+    silentElapsedMs < 0
+  ) {
+    return null;
+  }
+  const remainingMs = silenceLimitSeconds * 1000 - silentElapsedMs;
+  if (remainingMs <= 0 || remainingMs > SILENCE_COUNTDOWN_THRESHOLD_SECONDS * 1000) {
+    return null;
+  }
+  const seconds = Math.ceil(remainingMs / 1000);
+  return Math.min(SILENCE_COUNTDOWN_THRESHOLD_SECONDS, Math.max(1, seconds));
+}
+
+/** Formats the overlay silence countdown label for 1 to 3 remaining seconds, or returns `null`. */
+export function silenceCountdownLabel(seconds: number | null): string | null {
+  if (seconds !== 1 && seconds !== 2 && seconds !== 3) return null;
+  return `Stoppt bei Stille in ${seconds} s`;
 }

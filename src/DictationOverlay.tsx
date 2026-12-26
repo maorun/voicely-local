@@ -3,12 +3,15 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import {
   DICTATION_PHASE_EVENT,
+  DICTATION_SILENCE_COUNTDOWN_EVENT,
   formatElapsed,
   isDictationPhase,
   overlayView,
   recordingLimitWarningActive,
+  silenceCountdownLabel,
   type DictationPhase,
   type DictationPhaseEvent,
+  type DictationSilenceCountdownEvent,
 } from "./dictationPhase";
 import { isCancelKey } from "./cancelDictation";
 import { disposeWhenUnmounted } from "./events";
@@ -22,6 +25,7 @@ export default function DictationOverlay() {
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [limitWarning, setLimitWarning] = useState(false);
+  const [silenceCountdown, setSilenceCountdown] = useState<number | null>(null);
   const [profileLabel, setProfileLabel] = useState<string | undefined>(undefined);
   const [recordingMode, setRecordingMode] = useState<RecordingMode | undefined>(undefined);
   const startedAtRef = useRef(Date.now());
@@ -49,13 +53,17 @@ export default function DictationOverlay() {
       listen<DictationPhaseEvent>(DICTATION_PHASE_EVENT, (event) => {
         const next = event.payload?.phase;
         if (!isDictationPhase(next)) return;
-        if (next !== "listening") setLevel(0);
+        if (next !== "listening") {
+          setLevel(0);
+          setSilenceCountdown(null);
+        }
         if (next === "listening") {
           if (phaseRef.current !== "listening") {
             startedAtRef.current = Date.now();
             userDraggedRef.current = false;
             setElapsedMs(0);
             setLimitWarning(false);
+            setSilenceCountdown(null);
           }
           maxRecordingSecondsRef.current = event.payload?.maxRecordingSeconds;
           setProfileLabel(event.payload?.profileLabel);
@@ -67,6 +75,18 @@ export default function DictationOverlay() {
         }
         phaseRef.current = next;
         setPhase(next);
+      }),
+    );
+  }, []);
+  useEffect(() => {
+    return disposeWhenUnmounted(
+      listen<DictationSilenceCountdownEvent>(DICTATION_SILENCE_COUNTDOWN_EVENT, (event) => {
+        if (phaseRef.current !== "listening") {
+          setSilenceCountdown(null);
+          return;
+        }
+        const next = event.payload?.remainingSeconds;
+        setSilenceCountdown(typeof next === "number" ? next : null);
       }),
     );
   }, []);
@@ -120,6 +140,7 @@ export default function DictationOverlay() {
   }, [phase]);
 
   const view = overlayView(phase, profileLabel, recordingMode);
+  const silenceLabel = phase === "listening" ? silenceCountdownLabel(silenceCountdown) : null;
   return (
     <div className="dictation-overlay" aria-live="polite" data-phase={phase}>
       <button
@@ -175,6 +196,11 @@ export default function DictationOverlay() {
       {phase === "listening" && limitWarning && (
         <p className="overlay-limit-warning" role="alert">
           Aufnahme endet in 30 Sekunden
+        </p>
+      )}
+      {silenceLabel && (
+        <p className="overlay-silence-countdown" role="status">
+          {silenceLabel}
         </p>
       )}
       <div className="overlay-actions">
