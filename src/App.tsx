@@ -137,6 +137,10 @@ export default function App() {
     microphones: microphone.microphones,
     microphoneId: settings.microphoneId,
     onSelectMicrophone: (microphoneId) => update("microphoneId", microphoneId),
+    language: settings.language,
+    autoPasteEnabled: settings.autoPasteEnabled,
+    onSelectLanguage: (language) => update("language", language),
+    onToggleAutoPaste: (enabled) => update("autoPasteEnabled", enabled),
   });
   const settingsTransfer = useSettingsTransfer({
     settings,

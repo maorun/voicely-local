@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use tauri::{
     image::Image,
-    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder},
+    menu::{
+        CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, Submenu,
+        SubmenuBuilder,
+    },
     tray::{TrayIcon, TrayIconBuilder},
     AppHandle, Emitter, Manager, WindowEvent, Wry,
 };
@@ -19,12 +22,25 @@ const MENU_MICROPHONE_SUBMENU: &str = "tray-microphone-submenu";
 const MENU_MICROPHONE_PREFIX: &str = "tray-mic:";
 const DEFAULT_MICROPHONE_ID: &str = "default";
 const DEFAULT_MICROPHONE_LABEL: &str = "Systemstandard";
+const MENU_LANGUAGE_SUBMENU: &str = "tray-language-submenu";
+const MENU_LANGUAGE_PREFIX: &str = "tray-lang:";
+const MENU_AUTO_PASTE: &str = "tray-auto-paste";
+const AUTO_PASTE_LABEL: &str = "Automatisch einfügen";
+const TRAY_LANGUAGE_OPTIONS: [(&str, &str); 3] = [
+    ("auto", "Automatisch"),
+    ("de", "Deutsch"),
+    ("en", "Englisch"),
+];
 const MENU_OPEN: &str = "tray-open";
 const MENU_QUIT: &str = "tray-quit";
 /// Event that tells the main window to start or stop a dictation. Payload: "start", "stop" or "paste-last".
 pub const TRAY_ACTION_EVENT: &str = "tray-action";
 /// Event that tells the main window to switch the active microphone. Payload: `{ microphoneId }`.
 pub const TRAY_SELECT_MICROPHONE_EVENT: &str = "tray-select-microphone";
+/// Event that tells the main window to switch the dictation language. Payload: `{ language }`.
+pub const TRAY_SELECT_LANGUAGE_EVENT: &str = "tray-select-language";
+/// Event that tells the main window to toggle automatic pasting. Payload: `{ enabled }`.
+pub const TRAY_TOGGLE_AUTO_PASTE_EVENT: &str = "tray-toggle-auto-paste";
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TrayMicrophoneOption {
@@ -112,6 +128,64 @@ pub fn build_microphone_entries(
     entries
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayLanguageEntry {
+    pub menu_id: String,
+    pub code: String,
+    pub label: String,
+    pub checked: bool,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayQuickSettingsState {
+    pub languages: Vec<TrayLanguageEntry>,
+    pub auto_paste_checked: bool,
+    pub auto_paste_enabled: bool,
+}
+
+pub fn parse_language_menu_id(menu_id: &str) -> Option<&'static str> {
+    let code = menu_id.strip_prefix(MENU_LANGUAGE_PREFIX)?;
+    TRAY_LANGUAGE_OPTIONS
+        .iter()
+        .find(|(option_code, _)| *option_code == code)
+        .map(|(option_code, _)| *option_code)
+}
+
+pub fn normalize_tray_language(language: &str) -> &'static str {
+    match language.trim() {
+        "de" => "de",
+        "en" => "en",
+        _ => "auto",
+    }
+}
+
+/// Builds the tray "Sprache" submenu entries (Auto, German, English) and the
+/// "Automatisch einfügen" check state. Unknown language values fall back to `"auto"`.
+pub fn build_quick_settings_state(
+    language: &str,
+    auto_paste_enabled: bool,
+    language_enabled: bool,
+    auto_paste_toggle_enabled: bool,
+) -> TrayQuickSettingsState {
+    let active_language = normalize_tray_language(language);
+    let languages = TRAY_LANGUAGE_OPTIONS
+        .iter()
+        .map(|(code, label)| TrayLanguageEntry {
+            menu_id: format!("{MENU_LANGUAGE_PREFIX}{code}"),
+            code: (*code).to_string(),
+            label: (*label).to_string(),
+            checked: *code == active_language,
+            enabled: language_enabled,
+        })
+        .collect();
+    TrayQuickSettingsState {
+        languages,
+        auto_paste_checked: auto_paste_enabled,
+        auto_paste_enabled: auto_paste_toggle_enabled,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayState { Idle, Recording, Rewriting }
 
@@ -146,12 +220,26 @@ struct TraySelectMicrophone {
     microphone_id: String,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TraySelectLanguage {
+    language: &'static str,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TrayToggleAutoPaste {
+    enabled: bool,
+}
+
 pub struct TrayHandles {
     tray: TrayIcon<Wry>,
     start: MenuItem<Wry>,
     stop: MenuItem<Wry>,
     paste_last: MenuItem<Wry>,
     microphones: Submenu<Wry>,
+    languages: Vec<(String, CheckMenuItem<Wry>)>,
+    auto_paste: CheckMenuItem<Wry>,
 }
 
 pub fn show_main_window(app: &AppHandle) {
@@ -176,6 +264,22 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let microphones = SubmenuBuilder::with_id(app, MENU_MICROPHONE_SUBMENU, "Mikrofon")
         .item(&default_mic)
         .build()?;
+    let initial_quick = build_quick_settings_state("de", false, true, false);
+    let mut language_submenu = SubmenuBuilder::with_id(app, MENU_LANGUAGE_SUBMENU, "Sprache");
+    let mut languages = Vec::with_capacity(initial_quick.languages.len());
+    for entry in &initial_quick.languages {
+        let item = CheckMenuItemBuilder::with_id(&entry.menu_id, &entry.label)
+            .checked(entry.checked)
+            .enabled(entry.enabled)
+            .build(app)?;
+        language_submenu = language_submenu.item(&item);
+        languages.push((entry.code.clone(), item));
+    }
+    let language_menu = language_submenu.build()?;
+    let auto_paste = CheckMenuItemBuilder::with_id(MENU_AUTO_PASTE, AUTO_PASTE_LABEL)
+        .checked(initial_quick.auto_paste_checked)
+        .enabled(initial_quick.auto_paste_enabled)
+        .build(app)?;
     let open = MenuItemBuilder::with_id(MENU_OPEN, "Hauptfenster öffnen").build(app)?;
     // The main window hides on close, so the menu bar must offer a way to quit.
     let quit = MenuItemBuilder::with_id(MENU_QUIT, "Voicely Local beenden").build(app)?;
@@ -185,6 +289,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .item(&paste_last)
         .separator()
         .item(&microphones)
+        .item(&language_menu)
+        .item(&auto_paste)
         .separator()
         .item(&open)
         .separator()
@@ -201,6 +307,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             MENU_START => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "start" }); }
             MENU_STOP => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "stop" }); }
             MENU_PASTE_LAST => { let _ = app.emit(TRAY_ACTION_EVENT, TrayAction { action: "paste-last" }); }
+            MENU_AUTO_PASTE => {
+                if let Some(handles) = app.try_state::<TrayHandles>() {
+                    if let Ok(enabled) = handles.auto_paste.is_checked() {
+                        let _ = app.emit(
+                            TRAY_TOGGLE_AUTO_PASTE_EVENT,
+                            TrayToggleAutoPaste { enabled },
+                        );
+                    }
+                }
+            }
             MENU_OPEN => show_main_window(app),
             MENU_QUIT => app.exit(0),
             id => {
@@ -211,11 +327,26 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                             microphone_id: microphone_id.to_string(),
                         },
                     );
+                } else if let Some(language) = parse_language_menu_id(id) {
+                    if let Some(handles) = app.try_state::<TrayHandles>() {
+                        for (code, item) in &handles.languages {
+                            let _ = item.set_checked(code.as_str() == language);
+                        }
+                    }
+                    let _ = app.emit(TRAY_SELECT_LANGUAGE_EVENT, TraySelectLanguage { language });
                 }
             }
         })
         .build(app)?;
-    app.manage(TrayHandles { tray, start, stop, paste_last, microphones });
+    app.manage(TrayHandles {
+        tray,
+        start,
+        stop,
+        paste_last,
+        microphones,
+        languages,
+        auto_paste,
+    });
     keep_main_window_alive(app);
     Ok(())
 }
@@ -266,6 +397,37 @@ pub fn update_microphones(
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Updates the "Sprache" submenu check marks and the "Automatisch einfügen" toggle in the menu bar.
+pub fn update_quick_settings(
+    app: &AppHandle,
+    language: &str,
+    auto_paste_enabled: bool,
+    language_enabled: bool,
+    auto_paste_toggle_enabled: bool,
+) -> Result<(), String> {
+    let handles = app
+        .try_state::<TrayHandles>()
+        .ok_or("Menüleisten-Symbol wurde nicht initialisiert.")?;
+    let state = build_quick_settings_state(
+        language,
+        auto_paste_enabled,
+        language_enabled,
+        auto_paste_toggle_enabled,
+    );
+    for (entry, (_, item)) in state.languages.iter().zip(handles.languages.iter()) {
+        item.set_checked(entry.checked).map_err(|e| e.to_string())?;
+        item.set_enabled(entry.enabled).map_err(|e| e.to_string())?;
+    }
+    handles
+        .auto_paste
+        .set_checked(state.auto_paste_checked)
+        .map_err(|e| e.to_string())?;
+    handles
+        .auto_paste
+        .set_enabled(state.auto_paste_enabled)
+        .map_err(|e| e.to_string())
 }
 
 pub fn apply_state(app: &AppHandle, state: TrayState) -> Result<(), String> {
@@ -402,5 +564,58 @@ mod tests {
         assert_eq!(parse_microphone_menu_id("tray-mic:usb-1"), Some("usb-1"));
         assert_eq!(parse_microphone_menu_id("tray-mic:"), None);
         assert_eq!(parse_microphone_menu_id("tray-start"), None);
+    }
+
+    #[test]
+    fn quick_settings_marks_active_language_and_falls_back_to_auto() {
+        let de = build_quick_settings_state("de", true, true, true);
+        assert_eq!(de.languages.len(), 3);
+        assert_eq!(
+            de.languages
+                .iter()
+                .map(|entry| (entry.code.as_str(), entry.label.as_str(), entry.checked, entry.enabled))
+                .collect::<Vec<_>>(),
+            vec![
+                ("auto", "Automatisch", false, true),
+                ("de", "Deutsch", true, true),
+                ("en", "Englisch", false, true),
+            ]
+        );
+        assert!(de.auto_paste_checked);
+        assert!(de.auto_paste_enabled);
+
+        let en = build_quick_settings_state("en", false, true, true);
+        assert!(en.languages[2].checked);
+        assert!(!en.languages[0].checked && !en.languages[1].checked);
+        assert!(!en.auto_paste_checked);
+        assert!(en.auto_paste_enabled);
+
+        let fallback = build_quick_settings_state("fr", true, true, true);
+        assert!(fallback.languages[0].checked);
+        assert!(!fallback.languages[1].checked && !fallback.languages[2].checked);
+    }
+
+    #[test]
+    fn quick_settings_disables_controls_while_recording_or_without_accessibility() {
+        let recording = build_quick_settings_state("en", true, false, false);
+        assert!(recording.languages.iter().all(|entry| !entry.enabled));
+        assert!(recording.languages[2].checked);
+        assert!(recording.auto_paste_checked);
+        assert!(!recording.auto_paste_enabled);
+
+        let no_accessibility = build_quick_settings_state("de", true, true, false);
+        assert!(no_accessibility.languages.iter().all(|entry| entry.enabled));
+        assert!(no_accessibility.auto_paste_checked);
+        assert!(!no_accessibility.auto_paste_enabled);
+    }
+
+    #[test]
+    fn parses_only_known_language_menu_ids() {
+        assert_eq!(parse_language_menu_id("tray-lang:auto"), Some("auto"));
+        assert_eq!(parse_language_menu_id("tray-lang:de"), Some("de"));
+        assert_eq!(parse_language_menu_id("tray-lang:en"), Some("en"));
+        assert_eq!(parse_language_menu_id("tray-lang:fr"), None);
+        assert_eq!(parse_language_menu_id("tray-lang:"), None);
+        assert_eq!(parse_language_menu_id("tray-auto-paste"), None);
     }
 }
