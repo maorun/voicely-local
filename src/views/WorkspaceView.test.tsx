@@ -44,6 +44,7 @@ function EditorHarness({
   onCopy = () => undefined,
   onUndoRewrite = () => undefined,
   onRepolish = () => undefined,
+  onAddVocabularyTerm = () => undefined,
   onTranscribeWavFile,
 }: {
   initialText: string;
@@ -58,6 +59,7 @@ function EditorHarness({
   onCopy?: () => void;
   onUndoRewrite?: () => void;
   onRepolish?: () => void;
+  onAddVocabularyTerm?: (term: string) => void;
   onTranscribeWavFile?: () => Promise<void>;
 }) {
   const [text, setTextState] = useState(initialText);
@@ -89,6 +91,7 @@ function EditorHarness({
       toggleShortcut={async () => undefined}
       transcribeWavFile={onTranscribeWavFile ?? (async () => undefined)}
       retainCorrection={() => undefined}
+      onAddVocabularyTerm={onAddVocabularyTerm}
       repolish={onRepolish}
       rewrite={() => undefined}
       cancelRewrite={() => undefined}
@@ -435,5 +438,94 @@ describe("WorkspaceView repolish button", () => {
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(onRepolish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("WorkspaceView add-to-vocabulary button", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("hides + Vokabular when nothing is selected or the selection is collapsed", () => {
+    render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
+    editor.setSelectionRange(6, 6);
+    fireEvent.select(editor);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+  });
+
+  it("hides + Vokabular for whitespace-only, punctuation-only, or > 64 char selections", () => {
+    const longWord = "a".repeat(65);
+    render(<EditorHarness initialText={`   ... ${longWord}`} onSelection={() => undefined} />);
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
+
+    editor.setSelectionRange(0, 3);
+    fireEvent.select(editor);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+
+    editor.setSelectionRange(3, 6);
+    fireEvent.select(editor);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+
+    editor.setSelectionRange(7, 7 + longWord.length);
+    fireEvent.select(editor);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+  });
+
+  it("shows + Vokabular for a valid selection and calls onAddVocabularyTerm on click", () => {
+    const onAddVocabularyTerm = vi.fn();
+    render(
+      <EditorHarness
+        initialText="Hallo Tauri Welt"
+        onSelection={() => undefined}
+        onAddVocabularyTerm={onAddVocabularyTerm}
+      />,
+    );
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
+
+    editor.setSelectionRange(6, 11);
+    fireEvent.select(editor);
+
+    const button = screen.getByRole("button", { name: "+ Vokabular" });
+    const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    button.dispatchEvent(mouseDown);
+    expect(mouseDown.defaultPrevented).toBe(true);
+    fireEvent.mouseUp(button);
+
+    fireEvent.click(button);
+    expect(onAddVocabularyTerm).toHaveBeenCalledTimes(1);
+    expect(onAddVocabularyTerm).toHaveBeenCalledWith("Tauri");
+  });
+
+  it("hides + Vokabular when the editor blurs", () => {
+    render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
+
+    editor.setSelectionRange(6, 11);
+    fireEvent.select(editor);
+    expect(screen.getByRole("button", { name: "+ Vokabular" })).toBeTruthy();
+
+    fireEvent.blur(editor);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
+  });
+
+  it("hides + Vokabular when the selection collapses", () => {
+    render(<EditorHarness initialText="Hallo Tauri Welt" onSelection={() => undefined} />);
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.focus(editor);
+
+    editor.setSelectionRange(0, 5);
+    fireEvent.select(editor);
+    expect(screen.getByRole("button", { name: "+ Vokabular" })).toBeTruthy();
+
+    editor.setSelectionRange(5, 5);
+    fireEvent.select(editor);
+    expect(screen.queryByRole("button", { name: "+ Vokabular" })).toBeNull();
   });
 });

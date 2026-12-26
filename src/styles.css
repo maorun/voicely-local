@@ -457,7 +457,8 @@ button:disabled {
   color: var(--danger-text);
   background: var(--danger-bg);
 }
-.rewrite-actions .undo-rewrite {
+.rewrite-actions .undo-rewrite,
+.rewrite-actions .add-vocabulary {
   border-color: var(--accent-line);
   color: var(--accent-text);
 }

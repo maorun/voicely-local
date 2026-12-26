@@ -31,15 +31,6 @@ No open entry.
 
 ## Priority 3
 
-### Add a button to add selected editor words to the Whisper vocabulary
-
-- **Rank:** Feature model. Total 25/40 (dictation 6, privacy 8, harmony 6, safety 5). Effort S. Estimate.
-- **Area:** whisper, ui, feature.
-- **Location:** `src/views/WorkspaceView.tsx`, `src/vocabulary.ts` (`addTerm`), `src/App.tsx`, `src/views/WorkspaceView.test.tsx`.
-- **Problem:** When a user fixes a technical term or name in the editor, adding it to the Whisper recognition vocabulary requires opening settings and typing it again.
-- **Goal:** When the user selects a single short term (1 to 64 characters) in the editor textarea, show a compact "+ Vokabular" button that calls `addTerm` and shows a confirmation status.
-- **Acceptance test:** Component tests in `src/views/WorkspaceView.test.tsx` verify the button appears only for a valid non-empty selection and calls the vocabulary handler with the selected text.
-
 ### Reset settings to defaults without deleting history or downloaded models
 
 - **Rank:** Feature model. Total 24/40 (dictation 3, privacy 8, harmony 7, safety 6). Effort S. Estimate.
