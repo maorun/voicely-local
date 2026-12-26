@@ -36,15 +36,6 @@ No open entry.
 - **Goal:** Add a button "Neu aufbereiten" in the editor card (visible when `raw` is non-empty and not busy) that re-runs `polishTranscript` on `raw` with the current tone, processing level, dictionary and language, pushing the previous editor text onto the rewrite undo stack.
 - **Acceptance test:** Component tests in `src/views/WorkspaceView.test.tsx` verify the button is hidden when `raw` is empty and invokes the re-polish handler when clicked.
 
-### Format spoken German and English dates and percentages
-
-- **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.
-- **Area:** feature, text-cleanup.
-- **Location:** `src/germanNumbers.ts`, `src/englishNumbers.ts`, `src/germanNumbers.test.ts`, `src/englishNumbers.test.ts`.
-- **Problem:** Dictating "zwanzig Prozent", "am fünfzehnten März" or "twenty five percent" leaves "Prozent" / "percent" spelled out or inconsistently formatted.
-- **Goal:** Convert spoken percentage phrases ("zwanzig Prozent" to "20 %", "twenty five percent" to "25%") and spoken German ordinal dates ("am fünfzehnten März" to "am 15. März") at the standard and strong levels, leaving the light level unchanged.
-- **Acceptance test:** Unit tests convert "zwanzig Prozent" to "20 %", "am fünfzehnten März" to "am 15. März" and "twenty five percent" to "25%", while keeping light-level output unchanged.
-
 ### Convert spoken German and English bullet lists into formatted lines
 
 - **Rank:** Feature model. Total 28/40 (dictation 8, privacy 9, harmony 7, safety 4). Effort M. Estimate.

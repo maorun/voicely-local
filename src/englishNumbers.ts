@@ -55,6 +55,7 @@ const unitWords = [
   "pounds?",
   "pence",
   "percent",
+  "per[ \\t]+cent",
   "degrees?",
   "kilomet(?:er|re)s?",
   "met(?:er|re)s?",
@@ -97,6 +98,8 @@ const wordPattern = /[\p{L}\p{N}_]+/gu;
 const boundaryChar = /[\p{L}\p{N}_-]/u;
 const unitAfterPattern = new RegExp(`^[ \\t]+(?:${unitWords.join("|")})(?![\\p{L}\\p{N}_])`, "iu");
 const meridiemAfterPattern = /^[ \t]+(?:a\.m\.|p\.m\.|am|pm)(?![\p{L}\p{N}_])/iu;
+const percentPattern =
+  /(?<![\p{L}\p{N}_-])(zero|\d+(?:\.\d+)?)[ \t]+(?:percent|per[ \t]+cent)(?![\p{L}\p{N}_])/giu;
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
@@ -228,7 +231,8 @@ export function parseEnglishNumber(input: string): number | null {
 
 /**
  * Replaces English number words with digits. A number from 13 to 999 999 always becomes digits. A number from 1 to
- * 12 becomes digits only before a unit, a time or a currency. "three thirty pm" becomes "3:30 pm".
+ * 12 becomes digits only before a unit, a time or a currency. "three thirty pm" becomes "3:30 pm" and
+ * "twenty five percent" becomes "25%".
  */
 export function convertEnglishNumbers(text: string): string {
   const tokens = tokenize(text);
@@ -281,5 +285,9 @@ export function convertEnglishNumbers(text: string): string {
     index = parsed.next;
   }
 
-  return result + text.slice(cursor);
+  const converted = result + text.slice(cursor);
+  return converted.replace(
+    percentPattern,
+    (_match, amount: string) => `${amount.toLowerCase() === "zero" ? "0" : amount}%`,
+  );
 }

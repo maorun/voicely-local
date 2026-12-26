@@ -57,7 +57,7 @@ describe("convertEnglishNumbers", () => {
     expect(convertEnglishNumbers("five dollars")).toBe("5 dollars");
     expect(convertEnglishNumbers("one dollar")).toBe("1 dollar");
     expect(convertEnglishNumbers("three euros")).toBe("3 euros");
-    expect(convertEnglishNumbers("ten percent")).toBe("10 percent");
+    expect(convertEnglishNumbers("ten percent")).toBe("10%");
     expect(convertEnglishNumbers("two hours and five minutes")).toBe("2 hours and 5 minutes");
     expect(convertEnglishNumbers("I have two questions")).toBe("I have two questions");
     expect(convertEnglishNumbers("twelve people")).toBe("twelve people");
@@ -107,6 +107,27 @@ describe("convertEnglishNumbers", () => {
   it("does not merge numbers across line breaks", () => {
     expect(convertEnglishNumbers("twenty\nthree")).toBe("20\nthree");
   });
+
+  it("formats spoken and numeric English percentages", () => {
+    expect(convertEnglishNumbers("five percent")).toBe("5%");
+    expect(convertEnglishNumbers("five per cent")).toBe("5%");
+    expect(convertEnglishNumbers("twenty five percent")).toBe("25%");
+    expect(convertEnglishNumbers("twenty-five per cent")).toBe("25%");
+    expect(convertEnglishNumbers("one hundred percent")).toBe("100%");
+    expect(convertEnglishNumbers("zero percent")).toBe("0%");
+    expect(convertEnglishNumbers("20 percent")).toBe("20%");
+    expect(convertEnglishNumbers("20 per cent")).toBe("20%");
+    expect(convertEnglishNumbers("2.5 percent")).toBe("2.5%");
+    expect(convertEnglishNumbers("A discount of twenty five percent.")).toBe("A discount of 25%.");
+  });
+
+  it("keeps percentage compounds and non-numeric words unchanged", () => {
+    expect(convertEnglishNumbers("twenty five percentage points")).toBe("25 percentage points");
+    expect(convertEnglishNumbers("five percentage points")).toBe("five percentage points");
+    expect(convertEnglishNumbers("constructor percent")).toBe("constructor percent");
+    expect(convertEnglishNumbers("20-percent")).toBe("20-percent");
+    expect(convertEnglishNumbers("twenty\npercent")).toBe("20\npercent");
+  });
 });
 
 describe("polishTranscript English numbers", () => {
@@ -116,6 +137,7 @@ describe("polishTranscript English numbers", () => {
         "23 dollars.",
       );
       expect(polishTranscript("two hundred fifty", "neutral", level, "", "en")).toBe("250.");
+      expect(polishTranscript("twenty five percent", "neutral", level, "", "en")).toBe("25%.");
       expect(polishTranscript("I have two questions", "neutral", level, "", "en")).toBe(
         "I have two questions.",
       );
@@ -135,11 +157,18 @@ describe("polishTranscript English numbers", () => {
     expect(polishTranscript("two hundred fifty", "neutral", "light", "", "en")).toBe(
       "Two hundred fifty.",
     );
+    expect(polishTranscript("twenty five percent", "neutral", "light", "", "en")).toBe(
+      "Twenty five percent.",
+    );
+    expect(polishTranscript("20 percent", "neutral", "light", "", "en")).toBe("20 percent.");
   });
 
   it("does not convert English numbers when language is German", () => {
     expect(polishTranscript("twenty three dollars", "neutral", "standard", "", "de")).toBe(
       "Twenty three dollars.",
+    );
+    expect(polishTranscript("twenty five percent", "neutral", "standard", "", "de")).toBe(
+      "Twenty five percent.",
     );
   });
 });
