@@ -31,15 +31,6 @@ No open entry.
 
 ## Priority 3
 
-### Add an appearance selector for system, light and dark mode
-
-- **Rank:** Feature model. Total 25/40 (dictation 3, privacy 9, harmony 7, safety 6). Effort S. Estimate.
-- **Area:** ui, settings, overlay.
-- **Location:** `src/settings.ts`, `src/settingsTransfer.ts`, `src/views/SettingsView.tsx`, `src/styles.css`, `src/DictationOverlay.tsx`, `src/appearance.test.ts`.
-- **Problem:** Voicely always follows `prefers-color-scheme`. Users who prefer a light or dark Voicely window independent of the macOS system appearance cannot override it.
-- **Goal:** Add an `appearance: "system" | "light" | "dark"` setting (default `"system"`), apply a `data-theme` attribute to both the main window and overlay, and keep the 4.5:1 contrast ratio in both themes.
-- **Acceptance test:** Unit tests in `src/appearance.test.ts` and `src/settings.test.ts` verify `"system"`, `"light"` and `"dark"` resolution and theme attribute application.
-
 ### Add quick language and auto-paste toggles to the menu-bar tray menu
 
 - **Rank:** Feature model. Total 25/40 (dictation 6, privacy 8, harmony 6, safety 5). Effort S. Estimate.

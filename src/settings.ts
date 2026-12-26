@@ -19,6 +19,8 @@ export type TranslationLanguage = "en" | "de" | "fr" | "es";
 export type OverlayPlacement = "activeWindow" | "rememberPosition";
 export const OVERLAY_PLACEMENTS: readonly OverlayPlacement[] = ["activeWindow", "rememberPosition"];
 export type OverlayPosition = { x: number; y: number };
+export type AppearanceMode = "system" | "light" | "dark";
+export const APPEARANCE_MODES: readonly AppearanceMode[] = ["system", "light", "dark"];
 export type CustomAppCommand = { phrase: string; appPath: string };
 
 export function sanitizeOverlayPosition(value: unknown): OverlayPosition | null {
@@ -72,6 +74,7 @@ export type Settings = {
   overlayPlacement: OverlayPlacement;
   /** Last logical screen coordinates of the dragged dictation overlay. Device-bound, not exported. */
   overlayPosition: OverlayPosition | null;
+  appearance: AppearanceMode;
 };
 
 /** The part of `Storage` that the settings code uses. */
@@ -113,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   userActions: [],
   overlayPlacement: "activeWindow",
   overlayPosition: null,
+  appearance: "system",
 };
 
 /** Reads the stored settings, applies the one-time migrations and sanitizes the lists. */
@@ -141,6 +145,7 @@ export function loadSettings(storage: StorageLike = localStorage): Settings {
   if (!OVERLAY_PLACEMENTS.includes(loaded.overlayPlacement))
     loaded.overlayPlacement = "activeWindow";
   loaded.overlayPosition = sanitizeOverlayPosition(loaded.overlayPosition);
+  if (!APPEARANCE_MODES.includes(loaded.appearance)) loaded.appearance = "system";
   loaded.appProfiles = sanitizeProfiles(loaded.appProfiles);
   loaded.whisperVocabulary = normalizeTerms(loaded.whisperVocabulary);
   loaded.userActions = sanitizeUserActions(loaded.userActions);

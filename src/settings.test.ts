@@ -198,6 +198,26 @@ describe("loadSettings", () => {
     expect(nonObject.overlayPosition).toBeNull();
   });
 
+  it("defaults appearance to system and falls back for invalid values", () => {
+    expect(DEFAULT_SETTINGS.appearance).toBe("system");
+    expect(loadSettings(fakeStorage()).appearance).toBe("system");
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ appearance: "light" }) }))
+        .appearance,
+    ).toBe("light");
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ appearance: "dark" }) }))
+        .appearance,
+    ).toBe("dark");
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ appearance: "sepia" }) }))
+        .appearance,
+    ).toBe("system");
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ appearance: 42 }) })).appearance,
+    ).toBe("system");
+  });
+
   it("keeps an unknown stored field and the known fields", () => {
     const storage = fakeStorage({
       [SETTINGS_KEY]: JSON.stringify({ language: "en", futureFlag: 42 }),

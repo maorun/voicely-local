@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyAppearance, isAppearanceMode, resolveAppearance } from "./appearance";
 import css from "./styles.css?raw";
 
 type Palette = Record<string, string>;
@@ -25,15 +26,25 @@ function readPalette(body: string): Palette {
 
 const rootStart = css.indexOf(":root {");
 const lightBlock = block(css, css.indexOf("{", rootStart));
+const forcedDarkStart = css.indexOf(':root[data-theme="dark"] {');
+const forcedDarkBlock =
+  forcedDarkStart < 0 ? null : block(css, css.indexOf("{", forcedDarkStart));
 const darkQuery = css.indexOf("@media (prefers-color-scheme: dark)");
 const darkOuter = darkQuery < 0 ? null : block(css, css.indexOf("{", darkQuery));
 const light = readPalette(lightBlock.body);
+const forcedDark = forcedDarkBlock ? readPalette(forcedDarkBlock.body) : {};
 const dark = darkOuter ? readPalette(darkOuter.body) : {};
 
-/** Everything except the two palette blocks. */
-const rules = darkOuter
-  ? css.slice(0, rootStart) + css.slice(lightBlock.end, darkQuery) + css.slice(darkOuter.end)
-  : css;
+/** Everything except the palette blocks. */
+const rules =
+  forcedDarkBlock && darkOuter
+    ? css.slice(0, rootStart) +
+      css.slice(lightBlock.end, forcedDarkStart) +
+      css.slice(forcedDarkBlock.end, darkQuery) +
+      css.slice(darkOuter.end)
+    : darkOuter
+      ? css.slice(0, rootStart) + css.slice(lightBlock.end, darkQuery) + css.slice(darkOuter.end)
+      : css;
 
 function channels(value: string): [number, number, number] {
   const rgba = value.match(/^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
@@ -116,6 +127,15 @@ describe("color palettes", () => {
     expect(luminance(dark.bg)).toBeLessThan(0.05);
     expect(luminance(light.bg)).toBeGreaterThan(0.6);
   });
+
+  it('defines the same dark palette under :root[data-theme="dark"]', () => {
+    expect(forcedDarkBlock).not.toBeNull();
+    expect(forcedDark).toEqual(dark);
+  });
+
+  it('scopes prefers-color-scheme: dark so data-theme="light" can override it', () => {
+    expect(darkOuter?.body).toContain(':root:not([data-theme="light"])');
+  });
 });
 
 describe.each([
@@ -126,5 +146,47 @@ describe.each([
     expect(palette[text], `${text} is missing`).toBeDefined();
     expect(palette[background], `${background} is missing`).toBeDefined();
     expect(contrast(palette[text], palette[background])).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("appearance helpers", () => {
+  it("resolves system, light and dark modes against the system preference", () => {
+    expect(resolveAppearance("system", false)).toBe("light");
+    expect(resolveAppearance("system", true)).toBe("dark");
+    expect(resolveAppearance("light", false)).toBe("light");
+    expect(resolveAppearance("light", true)).toBe("light");
+    expect(resolveAppearance("dark", false)).toBe("dark");
+    expect(resolveAppearance("dark", true)).toBe("dark");
+  });
+
+  it("validates appearance mode values", () => {
+    expect(isAppearanceMode("system")).toBe(true);
+    expect(isAppearanceMode("light")).toBe(true);
+    expect(isAppearanceMode("dark")).toBe(true);
+    expect(isAppearanceMode("sepia")).toBe(false);
+    expect(isAppearanceMode(null)).toBe(false);
+  });
+
+  it("sets and removes data-theme on the document root", () => {
+    const attrs = new Map<string, string>();
+    const root = {
+      setAttribute: (name: string, value: string) => {
+        attrs.set(name, value);
+      },
+      removeAttribute: (name: string) => {
+        attrs.delete(name);
+      },
+    };
+
+    applyAppearance("dark", root);
+    expect(attrs.get("data-theme")).toBe("dark");
+
+    applyAppearance("light", root);
+    expect(attrs.get("data-theme")).toBe("light");
+
+    applyAppearance("system", root);
+    expect(attrs.has("data-theme")).toBe(false);
+
+    expect(() => applyAppearance("dark", null)).not.toThrow();
   });
 });

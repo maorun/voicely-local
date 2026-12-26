@@ -13,6 +13,7 @@ import type { useShortcutSettings } from "../hooks/useShortcutSettings";
 import type { useVocabulary } from "../hooks/useVocabulary";
 import type { useVoiceCommands } from "../hooks/useVoiceCommands";
 import {
+  type AppearanceMode,
   MAX_RECORDING_MINUTES_OPTIONS,
   type MaxRecordingMinutes,
   type OverlayPlacement,
@@ -373,6 +374,20 @@ export default function SettingsView({
           <span>
             Bei „Letzte Position merken“ bleibt die verschobene Position der Diktat-Leiste für das
             nächste Diktat erhalten, solange der Monitor verbunden ist.
+          </span>
+        </label>
+        <label className="shortcut-setting">
+          Erscheinungsbild
+          <select
+            value={settings.appearance}
+            onChange={(event) => update("appearance", event.target.value as AppearanceMode)}
+          >
+            <option value="system">System</option>
+            <option value="light">Hell</option>
+            <option value="dark">Dunkel</option>
+          </select>
+          <span>
+            Gilt für das Hauptfenster und die Diktat-Leiste. „System“ folgt der macOS-Darstellung.
           </span>
         </label>
         <label className="shortcut-setting">

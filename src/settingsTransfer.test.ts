@@ -259,6 +259,17 @@ describe("overlay placement", () => {
   });
 });
 
+describe("appearance", () => {
+  it("round-trips appearance and falls back to system for invalid values", () => {
+    for (const appearance of ["system", "light", "dark"] as const) {
+      const result = imported(buildSettingsExport({ ...DEFAULT_SETTINGS, appearance }));
+      expect(result.settings.appearance).toBe(appearance);
+    }
+    const wrong = imported(wrap({ appearance: "sepia" }));
+    expect(wrong.settings.appearance).toBe("system");
+  });
+});
+
 describe("parseSettingsImport limits", () => {
   it("rejects key-less and modifier-only shortcuts", () => {
     const result = imported(wrap({ shortcut: "Control+Alt", commandShortcut: "foo+bar" }));

@@ -1,6 +1,8 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
+import { APPEARANCE_EVENT, applyAppearance } from "./appearance";
 import { type AudioProcessing } from "./audio";
 import Onboarding from "./Onboarding";
 import { useAutostart } from "./hooks/useAutostart";
@@ -54,6 +56,10 @@ export default function App() {
       .then(setAppVersion)
       .catch(() => setAppVersion("unbekannt"));
   }, []);
+  useEffect(() => {
+    applyAppearance(settings.appearance);
+    void emit(APPEARANCE_EVENT, { appearance: settings.appearance }).catch(() => undefined);
+  }, [settings.appearance]);
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
     setSettings((current) => ({ ...current, [key]: value }));
   }
