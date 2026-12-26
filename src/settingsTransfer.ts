@@ -1,5 +1,6 @@
 import { PROFILE_LANGUAGES, PROFILE_LEVELS, PROFILE_TONES, sanitizeProfiles } from "./appProfiles";
 import type { AudioProcessing } from "./audio";
+import { clampCueVolume } from "./cues";
 import {
   APPEARANCE_MODES,
   type AppearanceMode,
@@ -63,6 +64,7 @@ export const TRANSFER_KEYS = [
   "insertAtCursorEnabled",
   "preRollEnabled",
   "recordingSoundEnabled",
+  "recordingSoundVolume",
   "appProfiles",
   "whisperVocabulary",
   "userActions",
@@ -203,6 +205,7 @@ export function parseSettingsImport(text: string): SettingsImportResult {
     insertAtCursorEnabled: bool(raw.insertAtCursorEnabled, defaults.insertAtCursorEnabled),
     preRollEnabled: bool(raw.preRollEnabled, defaults.preRollEnabled),
     recordingSoundEnabled: bool(raw.recordingSoundEnabled, defaults.recordingSoundEnabled),
+    recordingSoundVolume: clampCueVolume(raw.recordingSoundVolume),
     appProfiles: sanitizeProfiles(raw.appProfiles),
     whisperVocabulary: normalizeTerms(raw.whisperVocabulary),
     userActions: sanitizeUserActions(raw.userActions),

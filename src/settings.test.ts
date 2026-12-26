@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CUE_VOLUME, MAX_CUE_VOLUME, MIN_CUE_VOLUME } from "./cues";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type StorageLike } from "./settings";
 
 const SETTINGS_KEY = "voicely-settings";
@@ -30,6 +31,27 @@ describe("loadSettings", () => {
       [SETTINGS_KEY]: JSON.stringify({ recordingSoundEnabled: false }),
     });
     expect(loadSettings(storage).recordingSoundEnabled).toBe(false);
+  });
+
+  it("defaults the recording sound volume and clamps out-of-range or invalid values", () => {
+    expect(DEFAULT_SETTINGS.recordingSoundVolume).toBe(DEFAULT_CUE_VOLUME);
+    expect(loadSettings(fakeStorage()).recordingSoundVolume).toBe(DEFAULT_CUE_VOLUME);
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ recordingSoundVolume: 0.35 }) }))
+        .recordingSoundVolume,
+    ).toBe(0.35);
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ recordingSoundVolume: 0.01 }) }))
+        .recordingSoundVolume,
+    ).toBe(MIN_CUE_VOLUME);
+    expect(
+      loadSettings(fakeStorage({ [SETTINGS_KEY]: JSON.stringify({ recordingSoundVolume: 2 }) }))
+        .recordingSoundVolume,
+    ).toBe(MAX_CUE_VOLUME);
+    const invalid = fakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({ recordingSoundVolume: "loud" }),
+    });
+    expect(loadSettings(invalid).recordingSoundVolume).toBe(DEFAULT_CUE_VOLUME);
   });
 
   it("defaults to the frontmost app and drops a non-string paste target", () => {

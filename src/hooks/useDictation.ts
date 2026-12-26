@@ -150,7 +150,15 @@ export function useDictation({
   const [rewriting, setRewriting] = useState(false);
   const soundEnabledRef = useRef(settings.recordingSoundEnabled);
   soundEnabledRef.current = settings.recordingSoundEnabled;
-  const playCue = useRef(createCuePlayer(() => soundEnabledRef.current, webAudioTone)).current;
+  const soundVolumeRef = useRef(settings.recordingSoundVolume);
+  soundVolumeRef.current = settings.recordingSoundVolume;
+  const playCue = useRef(
+    createCuePlayer(
+      () => soundEnabledRef.current,
+      webAudioTone,
+      () => soundVolumeRef.current,
+    ),
+  ).current;
   const textRef = useRef("");
   textRef.current = text;
   // Last known cursor or selection of the editor. Memory only. A dictation by shortcut finishes while the editor has no focus.
