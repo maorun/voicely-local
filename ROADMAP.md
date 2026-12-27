@@ -35,14 +35,7 @@ No open entry.
 
 ## Priority 4
 
-### Resample and downmix non-16 kHz or stereo WAV files before local transcription
-
-- **Rank:** Feature model. Total 19/40 (dictation 5, privacy 8, harmony 4, safety 2). Effort M. Estimate.
-- **Area:** audio, whisper, feature.
-- **Location:** `src-tauri/src/lib.rs` (`validate_wav_bytes`, `pick_wav_file`), `src-tauri/src/bin/whisper-worker.rs`.
-- **Problem:** `pick_wav_file` rejects any WAV file that is not already 16 kHz mono 16-bit PCM. Voice memos exported from phones or recorders are commonly 44.1 kHz or 48 kHz stereo WAV files.
-- **Goal:** Accept 16-bit PCM WAV files with 1 or 2 channels and sample rates from 8 kHz to 48 kHz, downmixing stereo to mono and linearly resampling to 16 kHz locally in Rust before sending to `whisper-worker`.
-- **Acceptance test:** Rust unit tests convert a synthetic 48 kHz stereo 16-bit WAV into a 16 kHz mono WAV of the expected sample count and still reject non-WAV or oversized files.
+No open entry.
 
 ## Priority 5
 
