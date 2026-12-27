@@ -237,6 +237,7 @@ export default function App() {
           onManageModel={modelManager.manageModel}
           downloadProgress={modelManager.downloadProgress}
           onCancelDownload={modelManager.cancelModelDownload}
+          whisperReady={ready}
           onFinish={() => {
             localStorage.setItem(ONBOARDING_KEY, "true");
             setOnboarding(false);

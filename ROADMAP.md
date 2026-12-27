@@ -44,15 +44,6 @@ No open entry.
 - **Goal:** Accept 16-bit PCM WAV files with 1 or 2 channels and sample rates from 8 kHz to 48 kHz, downmixing stereo to mono and linearly resampling to 16 kHz locally in Rust before sending to `whisper-worker`.
 - **Acceptance test:** Rust unit tests convert a synthetic 48 kHz stereo 16-bit WAV into a 16 kHz mono WAV of the expected sample count and still reject non-WAV or oversized files.
 
-### Add a guided live dictation test step to the onboarding
-
-- **Rank:** Feature model. Total 18/40 (dictation 5, privacy 8, harmony 3, safety 2). Effort M. Estimate.
-- **Area:** onboarding, ui, whisper.
-- **Location:** `src/Onboarding.tsx`, `src/App.tsx`, `src/styles.css`.
-- **Problem:** Onboarding tests the microphone level and global shortcut, but does not let the user try a short test dictation before finishing setup.
-- **Goal:** Add an optional final onboarding step where the user can speak one test sentence, see the local Whisper transcript appear immediately (without saving it to history or auto-pasting) and finish onboarding.
-- **Acceptance test:** A component test verifies the test step can be skipped, displays the transcribed sample text on completion and writes no history entry.
-
 ## Priority 5
 
 No open entry.

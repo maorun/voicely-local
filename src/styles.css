@@ -1151,6 +1151,77 @@ button:disabled {
   font: 600 10px "DM Mono";
   cursor: pointer;
 }
+.onboarding-test {
+  display: grid;
+  gap: 12px;
+  margin: -8px 0 20px;
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-item);
+}
+.onboarding-test-label {
+  display: block;
+  font: 10px "DM Mono";
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--subtle);
+  margin-bottom: 4px;
+}
+.onboarding-test-sample {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  font-weight: 600;
+}
+.onboarding-test-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.onboarding-test-record {
+  border: 0;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-radius: 7px;
+  padding: 10px 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.onboarding-test-record.recording {
+  background: var(--danger-fill);
+  color: var(--on-danger);
+}
+.onboarding-test-record:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.onboarding-test-status,
+.onboarding-test-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.onboarding-test-status {
+  color: var(--muted);
+}
+.onboarding-test-error {
+  color: var(--danger-text, var(--text));
+}
+.onboarding-test-result {
+  padding: 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--surface-field);
+}
+.onboarding-test-result p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+}
 .history {
   margin-top: 36px;
   padding-top: 22px;
