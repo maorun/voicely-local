@@ -865,6 +865,9 @@ async fn import_dictionary_file(app: AppHandle) -> Result<Option<String>, String
 
 /// Maximum WAV file size accepted for local file transcription (100 MB).
 const MAX_WAV_FILE_BYTES: usize = 100 * 1024 * 1024;
+const TARGET_WAV_SAMPLE_RATE: u32 = 16_000;
+const MIN_WAV_SAMPLE_RATE: u32 = 8_000;
+const MAX_WAV_SAMPLE_RATE: u32 = 48_000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -874,8 +877,25 @@ struct PickedWavFile {
     file_name: String,
 }
 
-/// Validates a 16 kHz mono 16-bit PCM WAV buffer against `max_bytes` and returns its audio duration in seconds.
-fn validate_wav_bytes(data: &[u8], max_bytes: usize) -> Result<f64, String> {
+struct ParsedWav<'a> {
+    channels: u16,
+    sample_rate: u32,
+    pcm_bytes: &'a [u8],
+}
+
+impl ParsedWav<'_> {
+    fn frame_count(&self) -> usize {
+        self.pcm_bytes.len() / (usize::from(self.channels) * 2)
+    }
+
+    fn duration_seconds(&self) -> f64 {
+        self.frame_count() as f64 / f64::from(self.sample_rate)
+    }
+}
+
+/// Validates a 16-bit PCM WAV buffer (mono or stereo, 8 kHz to 48 kHz) against `max_bytes`
+/// and returns its parsed format and raw PCM slice.
+fn parse_wav_bytes<'a>(data: &'a [u8], max_bytes: usize) -> Result<ParsedWav<'a>, String> {
     if data.len() > max_bytes {
         if max_bytes >= 1024 * 1024 {
             return Err(format!("Die WAV-Datei ist zu groß (maximal {} MB).", max_bytes / (1024 * 1024)));
@@ -887,7 +907,7 @@ fn validate_wav_bytes(data: &[u8], max_bytes: usize) -> Result<f64, String> {
     }
     let mut index = 12_usize;
     let mut format = None;
-    let mut data_len = None;
+    let mut pcm_bytes = None;
     while index + 8 <= data.len() {
         let id = &data[index..index + 4];
         let length = u32::from_le_bytes(data[index + 4..index + 8].try_into().unwrap()) as usize;
@@ -906,7 +926,7 @@ fn validate_wav_bytes(data: &[u8], max_bytes: usize) -> Result<f64, String> {
             format = Some((encoding, channels, sample_rate, bits_per_sample));
         }
         if id == b"data" {
-            data_len = Some(length);
+            pcm_bytes = Some(&data[index..chunk_end]);
         }
         let Some(next) = chunk_end.checked_add(length % 2) else {
             return Err("Beschädigte WAV-Datei.".into());
@@ -914,15 +934,121 @@ fn validate_wav_bytes(data: &[u8], max_bytes: usize) -> Result<f64, String> {
         index = next;
     }
     let (encoding, channels, sample_rate, bits_per_sample) = format.ok_or("WAV-Formatinformationen fehlen.")?;
-    if encoding != 1 || channels != 1 || sample_rate != 16_000 || bits_per_sample != 16 {
-        return Err("Erwartet wird eine 16-kHz-Mono-WAV-Datei mit 16-Bit-PCM.".into());
+    if encoding != 1 || bits_per_sample != 16 {
+        return Err("Erwartet wird eine 16-Bit-PCM-WAV-Datei.".into());
     }
-    let data_len = data_len.ok_or("WAV-Audiodaten fehlen.")?;
-    if data_len < 2 {
+    if channels != 1 && channels != 2 {
+        return Err("Erwartet wird eine Mono- oder Stereo-WAV-Datei (1 oder 2 Kanäle).".into());
+    }
+    if !(MIN_WAV_SAMPLE_RATE..=MAX_WAV_SAMPLE_RATE).contains(&sample_rate) {
+        return Err("Unterstützt werden Abtastraten zwischen 8 kHz und 48 kHz.".into());
+    }
+    let pcm_bytes = pcm_bytes.ok_or("WAV-Audiodaten fehlen.")?;
+    let frame_size = usize::from(channels) * 2;
+    if pcm_bytes.len() < frame_size {
         return Err("Die WAV-Datei enthält keine Audiodaten.".into());
     }
-    let sample_count = data_len / 2;
-    Ok(sample_count as f64 / 16_000.0)
+    Ok(ParsedWav { channels, sample_rate, pcm_bytes })
+}
+
+/// Validates a 16-bit PCM WAV buffer (mono or stereo, 8 kHz to 48 kHz) against `max_bytes`
+/// and returns its audio duration in seconds.
+#[cfg(test)]
+fn validate_wav_bytes(data: &[u8], max_bytes: usize) -> Result<f64, String> {
+    parse_wav_bytes(data, max_bytes).map(|parsed| parsed.duration_seconds())
+}
+
+/// Decodes 16-bit LE PCM samples into mono, averaging stereo channels per frame.
+fn decode_pcm16_to_mono(pcm_bytes: &[u8], channels: u16) -> Vec<i16> {
+    if channels == 2 {
+        pcm_bytes
+            .chunks_exact(4)
+            .map(|frame| {
+                let left = i16::from_le_bytes([frame[0], frame[1]]);
+                let right = i16::from_le_bytes([frame[2], frame[3]]);
+                ((i32::from(left) + i32::from(right)) / 2) as i16
+            })
+            .collect()
+    } else {
+        pcm_bytes
+            .chunks_exact(2)
+            .map(|frame| i16::from_le_bytes([frame[0], frame[1]]))
+            .collect()
+    }
+}
+
+/// Linearly resamples mono 16-bit PCM audio from `src_rate` to `dst_rate`.
+fn resample_mono_linear(samples: &[i16], src_rate: u32, dst_rate: u32) -> Vec<i16> {
+    if samples.is_empty() || src_rate == dst_rate {
+        return samples.to_vec();
+    }
+    let out_len = ((samples.len() as f64) * f64::from(dst_rate) / f64::from(src_rate))
+        .round()
+        .max(1.0) as usize;
+    let ratio = f64::from(src_rate) / f64::from(dst_rate);
+    let last_index = samples.len() - 1;
+    let mut output = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let src_pos = (i as f64) * ratio;
+        let left_idx = (src_pos.floor() as usize).min(last_index);
+        let right_idx = (left_idx + 1).min(last_index);
+        let frac = (src_pos - left_idx as f64).clamp(0.0, 1.0);
+        let s0 = f64::from(samples[left_idx]);
+        let s1 = f64::from(samples[right_idx]);
+        let interpolated = (s0 + (s1 - s0) * frac)
+            .round()
+            .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16;
+        output.push(interpolated);
+    }
+    output
+}
+
+/// Encodes mono 16-bit PCM samples as a clean 16 kHz mono WAV buffer.
+fn encode_mono_16khz_wav(samples: &[i16]) -> Result<Vec<u8>, String> {
+    let data_len = u32::try_from(samples.len().saturating_mul(2))
+        .map_err(|_| "Die konvertierte WAV-Datei ist zu groß.".to_string())?;
+    let riff_size = data_len
+        .checked_add(36)
+        .ok_or_else(|| "Die konvertierte WAV-Datei ist zu groß.".to_string())?;
+    let byte_rate = TARGET_WAV_SAMPLE_RATE * 2;
+    let block_align: u16 = 2;
+    let mut bytes = Vec::with_capacity(44 + data_len as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&riff_size.to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16_u32.to_le_bytes());
+    bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bytes.extend_from_slice(&1_u16.to_le_bytes());
+    bytes.extend_from_slice(&TARGET_WAV_SAMPLE_RATE.to_le_bytes());
+    bytes.extend_from_slice(&byte_rate.to_le_bytes());
+    bytes.extend_from_slice(&block_align.to_le_bytes());
+    bytes.extend_from_slice(&16_u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+/// Validates and converts any supported 16-bit PCM WAV buffer (mono or stereo, 8-48 kHz)
+/// to 16 kHz mono 16-bit PCM WAV, returning the ready WAV bytes and duration in seconds.
+/// Input that is already 16 kHz mono 16-bit PCM is returned unchanged without resampling.
+fn normalize_wav_bytes<'a>(data: &'a [u8], max_bytes: usize) -> Result<(std::borrow::Cow<'a, [u8]>, f64), String> {
+    let parsed = parse_wav_bytes(data, max_bytes)?;
+    if parsed.channels == 1 && parsed.sample_rate == TARGET_WAV_SAMPLE_RATE {
+        return Ok((std::borrow::Cow::Borrowed(data), parsed.duration_seconds()));
+    }
+    let mono = decode_pcm16_to_mono(parsed.pcm_bytes, parsed.channels);
+    let resampled = if parsed.sample_rate == TARGET_WAV_SAMPLE_RATE {
+        mono
+    } else {
+        resample_mono_linear(&mono, parsed.sample_rate, TARGET_WAV_SAMPLE_RATE)
+    };
+    let duration_seconds = resampled.len() as f64 / f64::from(TARGET_WAV_SAMPLE_RATE);
+    let encoded = encode_mono_16khz_wav(&resampled)?;
+    Ok((std::borrow::Cow::Owned(encoded), duration_seconds))
 }
 
 fn read_wav_file(path: &std::path::Path, max_bytes: usize) -> Result<PickedWavFile, String> {
@@ -942,20 +1068,21 @@ fn read_wav_file(path: &std::path::Path, max_bytes: usize) -> Result<PickedWavFi
         .take((max_bytes as u64).saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|e| format!("Die WAV-Datei konnte nicht gelesen werden: {e}"))?;
-    let duration_seconds = validate_wav_bytes(&bytes, max_bytes)?;
+    let (normalized_wav, duration_seconds) = normalize_wav_bytes(&bytes, max_bytes)?;
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("audio.wav")
         .to_string();
     Ok(PickedWavFile {
-        wav_base64: STANDARD.encode(&bytes),
+        wav_base64: STANDARD.encode(normalized_wav.as_ref()),
         duration_seconds,
         file_name,
     })
 }
 
-/// Opens a native `.wav` file picker, validates the 16 kHz mono 16-bit PCM WAV file and returns its base64 payload.
+/// Opens a native `.wav` file picker, validates and normalizes the 16-bit PCM WAV file (mono or stereo, 8-48 kHz)
+/// to 16 kHz mono 16-bit PCM and returns its base64 payload.
 /// Returns `None` when the user cancels the dialog.
 #[tauri::command]
 async fn pick_wav_file(app: AppHandle) -> Result<Option<PickedWavFile>, String> {
@@ -1898,25 +2025,91 @@ mod tests {
     }
 
     #[test]
-    fn validate_wav_bytes_rejects_wrong_format_and_empty_audio() {
-        let stereo = build_test_wav(1, 2, 16_000, 16, &[0_i16; 1_600]);
-        assert!(validate_wav_bytes(&stereo, MAX_WAV_FILE_BYTES).is_err());
+    fn validate_wav_bytes_rejects_unsupported_formats_and_empty_audio() {
+        let three_channels = build_test_wav(1, 3, 16_000, 16, &[0_i16; 1_800]);
+        let err = normalize_wav_bytes(&three_channels, MAX_WAV_FILE_BYTES).unwrap_err();
+        assert!(err.contains("Mono- oder Stereo"), "unexpected error: {err}");
 
-        let wrong_rate = build_test_wav(1, 1, 44_100, 16, &[0_i16; 1_600]);
-        assert!(validate_wav_bytes(&wrong_rate, MAX_WAV_FILE_BYTES).is_err());
+        let too_high_rate = build_test_wav(1, 1, 96_000, 16, &[0_i16; 1_600]);
+        let err = normalize_wav_bytes(&too_high_rate, MAX_WAV_FILE_BYTES).unwrap_err();
+        assert!(err.contains("8 kHz und 48 kHz"), "unexpected error: {err}");
+
+        let too_low_rate = build_test_wav(1, 1, 4_000, 16, &[0_i16; 1_600]);
+        assert!(normalize_wav_bytes(&too_low_rate, MAX_WAV_FILE_BYTES).is_err());
 
         let float_pcm = build_test_wav(3, 1, 16_000, 16, &[0_i16; 1_600]);
-        assert!(validate_wav_bytes(&float_pcm, MAX_WAV_FILE_BYTES).is_err());
+        assert!(normalize_wav_bytes(&float_pcm, MAX_WAV_FILE_BYTES).is_err());
+
+        let eight_bit = build_test_wav(1, 1, 16_000, 8, &[0_i16; 1_600]);
+        assert!(normalize_wav_bytes(&eight_bit, MAX_WAV_FILE_BYTES).is_err());
 
         let empty = build_test_wav(1, 1, 16_000, 16, &[]);
-        assert!(validate_wav_bytes(&empty, MAX_WAV_FILE_BYTES).is_err());
+        assert!(normalize_wav_bytes(&empty, MAX_WAV_FILE_BYTES).is_err());
     }
 
     #[test]
-    fn validate_wav_bytes_accepts_valid_16khz_mono_pcm_and_returns_duration() {
+    fn normalize_wav_bytes_passes_through_16khz_mono_without_resampling() {
         // 24_000 samples at 16 kHz = 1.5 seconds.
         let valid = build_test_wav(1, 1, 16_000, 16, &[100_i16; 24_000]);
         let duration = validate_wav_bytes(&valid, MAX_WAV_FILE_BYTES).expect("valid wav");
         assert!((duration - 1.5).abs() < 1e-6, "expected 1.5s, got {duration}");
+
+        let (normalized, norm_duration) = normalize_wav_bytes(&valid, MAX_WAV_FILE_BYTES).expect("passthrough");
+        assert!(matches!(normalized, std::borrow::Cow::Borrowed(_)), "already 16 kHz mono should not be re-encoded");
+        assert_eq!(normalized.as_ref(), valid.as_slice());
+        assert!((norm_duration - 1.5).abs() < 1e-6, "expected 1.5s, got {norm_duration}");
+    }
+
+    #[test]
+    fn normalize_wav_bytes_converts_48khz_stereo_to_16khz_mono() {
+        // 48_000 stereo frames at 48 kHz = 1.0 second; left = 1000, right = 3000 -> downmixed mono = 2000.
+        let mut stereo_samples = Vec::with_capacity(48_000 * 2);
+        for _ in 0..48_000 {
+            stereo_samples.push(1_000_i16);
+            stereo_samples.push(3_000_i16);
+        }
+        let wav = build_test_wav(1, 2, 48_000, 16, &stereo_samples);
+        let (converted, duration) = normalize_wav_bytes(&wav, MAX_WAV_FILE_BYTES).expect("48 kHz stereo conversion");
+        assert!((duration - 1.0).abs() < 1e-6, "expected 1.0s, got {duration}");
+
+        let parsed = parse_wav_bytes(converted.as_ref(), MAX_WAV_FILE_BYTES).expect("converted wav must parse");
+        assert_eq!(parsed.channels, 1);
+        assert_eq!(parsed.sample_rate, 16_000);
+        assert_eq!(parsed.frame_count(), 16_000);
+
+        let decoded = decode_pcm16_to_mono(parsed.pcm_bytes, parsed.channels);
+        assert_eq!(decoded.len(), 16_000);
+        assert!(decoded.iter().all(|&s| s == 2_000), "expected all downmixed samples to equal 2000");
+    }
+
+    #[test]
+    fn normalize_wav_bytes_resamples_44100hz_mono_to_16khz_mono() {
+        // 44_100 mono samples at 44.1 kHz = 1.0 second.
+        let samples: Vec<i16> = (0..44_100)
+            .map(|i| ((i as f64 / 44_100.0) * 10_000.0).round() as i16)
+            .collect();
+        let wav = build_test_wav(1, 1, 44_100, 16, &samples);
+        let (converted, duration) = normalize_wav_bytes(&wav, MAX_WAV_FILE_BYTES).expect("44.1 kHz mono conversion");
+        assert!((duration - 1.0).abs() < 1e-6, "expected 1.0s, got {duration}");
+
+        let parsed = parse_wav_bytes(converted.as_ref(), MAX_WAV_FILE_BYTES).expect("converted wav must parse");
+        assert_eq!(parsed.channels, 1);
+        assert_eq!(parsed.sample_rate, 16_000);
+        assert_eq!(parsed.frame_count(), 16_000);
+
+        let decoded = decode_pcm16_to_mono(parsed.pcm_bytes, parsed.channels);
+        assert_eq!(decoded.first().copied(), Some(0));
+        assert!((decoded[8_000] - 5_000).abs() <= 2, "midpoint sample should be ~5000, got {}", decoded[8_000]);
+    }
+
+    #[test]
+    fn decode_pcm16_to_mono_averages_extreme_stereo_values_without_overflow() {
+        let wav = build_test_wav(1, 2, 16_000, 16, &[i16::MAX, i16::MAX, i16::MIN, i16::MIN, -100, 100]);
+        let (converted, duration) = normalize_wav_bytes(&wav, MAX_WAV_FILE_BYTES).expect("16 kHz stereo downmix");
+        assert!((duration - (3.0 / 16_000.0)).abs() < 1e-9);
+        let parsed = parse_wav_bytes(converted.as_ref(), MAX_WAV_FILE_BYTES).expect("converted wav must parse");
+        assert_eq!(parsed.channels, 1);
+        assert_eq!(parsed.sample_rate, 16_000);
+        assert_eq!(decode_pcm16_to_mono(parsed.pcm_bytes, 1), vec![i16::MAX, i16::MIN, 0]);
     }
 }
