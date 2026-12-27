@@ -1,9 +1,21 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { describeInput, microphoneStepAction, type AudioProcessing } from "./audio";
+import {
+  describeInput,
+  microphoneLostStatus,
+  microphoneStepAction,
+  recordWav,
+  type AudioProcessing,
+  type Recording,
+} from "./audio";
 import { useMicTest } from "./hooks/useMicTest";
 import MicLevelMeter from "./MicLevelMeter";
 
+export const TEST_DICTATION_SAMPLE = "Hallo Voicely, mein lokales Diktat funktioniert.";
+
 type DownloadProgress = { modelId: string; downloadedBytes: number; totalBytes?: number };
+type TranscriptionResponse = { text: string; language: string };
+type TestDictationPhase = "idle" | "starting" | "recording" | "transcribing";
 
 type TextModel = {
   id: string;
@@ -37,6 +49,12 @@ type Props = {
   onManageModel: (model: TextModel) => Promise<void>;
   downloadProgress: Record<string, DownloadProgress>;
   onCancelDownload: (modelId: string) => Promise<void>;
+  whisperReady?: boolean;
+  onStartTestRecording?: (
+    onLevel: (level: number) => void,
+    onLost: () => void,
+  ) => Promise<Recording>;
+  onTranscribeTestAudio?: (wavBase64: string) => Promise<string>;
   onFinish: () => void;
 };
 
@@ -62,9 +80,18 @@ export default function Onboarding({
   onManageModel,
   downloadProgress,
   onCancelDownload,
+  whisperReady = true,
+  onStartTestRecording,
+  onTranscribeTestAudio,
   onFinish,
 }: Props) {
   const [step, setStep] = useState(0);
+  const [testPhase, setTestPhase] = useState<TestDictationPhase>("idle");
+  const [testLevel, setTestLevel] = useState(0);
+  const [testTranscript, setTestTranscript] = useState<string | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  const testRecordingRef = useRef<Recording | null>(null);
+  const testSessionRef = useRef(0);
   const [now, setNow] = useState(Date.now());
   const rateSamples = useRef<
     Record<string, { bytes: number; at: number; bytesPerSecond: number; displayedEta?: number }>
@@ -105,13 +132,119 @@ export default function Onboarding({
     microphoneId,
     audioProcessing,
   );
+  useEffect(() => {
+    return () => {
+      testSessionRef.current += 1;
+      const active = testRecordingRef.current;
+      testRecordingRef.current = null;
+      if (active) void active.discard().catch(() => undefined);
+    };
+  }, []);
+  const discardTestRecording = () => {
+    testSessionRef.current += 1;
+    const active = testRecordingRef.current;
+    testRecordingRef.current = null;
+    if (active) void active.discard().catch(() => undefined);
+    setTestPhase("idle");
+    setTestLevel(0);
+  };
+  const startTestDictation = async () => {
+    if (testPhase !== "idle" || !whisperReady) return;
+    const session = ++testSessionRef.current;
+    setTestPhase("starting");
+    setTestError(null);
+    setTestLevel(0);
+    try {
+      const startRecording =
+        onStartTestRecording ??
+        ((onLevel: (level: number) => void, onLost: () => void) =>
+          recordWav(() => undefined, onLevel, microphoneId, audioProcessing, undefined, onLost));
+      const activeRecording = await startRecording(
+        (level) => {
+          if (testSessionRef.current === session) setTestLevel(level);
+        },
+        () => {
+          if (testSessionRef.current !== session) return;
+          const lost = testRecordingRef.current;
+          testRecordingRef.current = null;
+          if (lost) void lost.discard().catch(() => undefined);
+          setTestPhase("idle");
+          setTestLevel(0);
+          setTestError(microphoneLostStatus("Probe-Diktat abgebrochen."));
+        },
+      );
+      if (testSessionRef.current !== session) {
+        void activeRecording.discard().catch(() => undefined);
+        return;
+      }
+      testRecordingRef.current = activeRecording;
+      setTestPhase("recording");
+    } catch (error) {
+      if (testSessionRef.current !== session) return;
+      setTestPhase("idle");
+      setTestLevel(0);
+      setTestError(`Mikrofon konnte nicht gestartet werden: ${String(error)}`);
+    }
+  };
+  const stopTestDictation = async () => {
+    const activeRecording = testRecordingRef.current;
+    if (!activeRecording || testPhase !== "recording") return;
+    const session = testSessionRef.current;
+    testRecordingRef.current = null;
+    setTestPhase("transcribing");
+    setTestLevel(0);
+    setTestError(null);
+    try {
+      const audio = await activeRecording.finish();
+      if (testSessionRef.current !== session) return;
+      if (audio.microphoneLost) {
+        setTestPhase("idle");
+        setTestError(microphoneLostStatus("Probe-Diktat abgebrochen."));
+        return;
+      }
+      if (!audio.speechDetected || audio.sampleCount === 0) {
+        setTestPhase("idle");
+        setTestError("Keine Sprache erkannt. Bitte sprich den Beispielsatz noch einmal.");
+        return;
+      }
+      const transcribe =
+        onTranscribeTestAudio ??
+        (async (wavBase64: string) => {
+          const response = await invoke<TranscriptionResponse>("transcribe_local", {
+            request: { wavBase64, language: "de" },
+          });
+          return response.text;
+        });
+      const text = (await transcribe(audio.wavBase64)).trim();
+      if (testSessionRef.current !== session) return;
+      if (!text) {
+        setTestPhase("idle");
+        setTestError("Kein Text erkannt. Bitte versuche es noch einmal.");
+        return;
+      }
+      setTestTranscript(text);
+      setTestPhase("idle");
+    } catch (error) {
+      if (testSessionRef.current !== session) return;
+      setTestPhase("idle");
+      setTestError(`Lokale Transkription fehlgeschlagen: ${String(error)}`);
+    }
+  };
+  const handleBack = () => {
+    discardTestRecording();
+    setStep((current) => Math.max(0, current - 1));
+  };
+  const handleFinish = () => {
+    discardTestRecording();
+    onFinish();
+  };
   const labels = [
     "Willkommen",
     "Mikrofon",
     "Shortcut",
     "Bedienungshilfen",
     "Schreibmodell",
-    "Fertig",
+    "Probe-Diktat",
   ];
   const next = () => setStep((current) => Math.min(current + 1, labels.length - 1));
   const currentModel = models.find((model) => model.active);
@@ -389,25 +522,89 @@ export default function Onboarding({
         )}
         {step === 5 && (
           <>
-            <p className="eyebrow">EINRICHTUNG ABGESCHLOSSEN</p>
+            <p className="eyebrow">SCHRITT 5 · PROBE-DIKTAT</p>
             <h2>
-              Bereit, wenn
+              Probiere dein erstes
               <br />
-              <em>du es bist.</em>
+              <em>lokales Diktat.</em>
             </h2>
             <p>
-              {currentModel
-                ? `${currentModel.name} ist als lokales Schreibmodell aktiv.`
-                : "Du kannst ein Schreibmodell später in den Einstellungen herunterladen."}{" "}
-              Starte dein erstes Diktat über den Aufnahmeknopf oder deinen Shortcut.
+              {currentModel ? `${currentModel.name} ist als lokales Schreibmodell aktiv. ` : ""}
+              Sprich den Beispielsatz kurz ein. Das Transkript erscheint direkt hier — ohne Verlauf
+              und ohne Auto-Paste.
             </p>
-            <button className="onboarding-primary" onClick={onFinish}>
-              Voicely öffnen
-            </button>
+            <div className="onboarding-test">
+              <div>
+                <span className="onboarding-test-label">Beispielsatz</span>
+                <p className="onboarding-test-sample">„{TEST_DICTATION_SAMPLE}“</p>
+              </div>
+              {testPhase === "recording" && <MicLevelMeter level={testLevel} />}
+              <div className="onboarding-test-actions">
+                <button
+                  type="button"
+                  className={
+                    testPhase === "recording"
+                      ? "onboarding-test-record recording"
+                      : "onboarding-test-record"
+                  }
+                  disabled={
+                    !whisperReady || testPhase === "starting" || testPhase === "transcribing"
+                  }
+                  onClick={() => {
+                    if (testPhase === "recording") void stopTestDictation();
+                    else void startTestDictation();
+                  }}
+                >
+                  {testPhase === "recording"
+                    ? "Aufnahme stoppen"
+                    : testPhase === "transcribing"
+                      ? "Transkribiere lokal …"
+                      : testPhase === "starting"
+                        ? "Mikrofon wird gestartet …"
+                        : "Probe-Diktat starten"}
+                </button>
+              </div>
+              {!whisperReady && (
+                <p className="onboarding-test-status" role="status">
+                  Lokale Spracherkennung wird noch vorbereitet … Du kannst diesen Schritt auch
+                  überspringen.
+                </p>
+              )}
+              {testPhase === "recording" && (
+                <p className="onboarding-test-status" role="status">
+                  Aufnahme läuft … Sprich den Beispielsatz und klicke auf „Aufnahme stoppen“.
+                </p>
+              )}
+              {testPhase === "transcribing" && (
+                <p className="onboarding-test-status" role="status">
+                  Transkribiere lokal mit Whisper …
+                </p>
+              )}
+              {testError && (
+                <p className="onboarding-test-error" role="alert">
+                  {testError}
+                </p>
+              )}
+              {testTranscript !== null && (
+                <div className="onboarding-test-result" role="status" aria-live="polite">
+                  <span className="onboarding-test-label">Erkanntes Transkript</span>
+                  <p>{testTranscript}</p>
+                </div>
+              )}
+            </div>
+            {testTranscript !== null ? (
+              <button className="onboarding-primary" onClick={handleFinish}>
+                Einrichtung abschließen
+              </button>
+            ) : (
+              <button className="onboarding-secondary" onClick={handleFinish}>
+                Überspringen &amp; starten
+              </button>
+            )}
           </>
         )}
-        {step > 0 && step < 5 && (
-          <button className="onboarding-back" onClick={() => setStep((current) => current - 1)}>
+        {step > 0 && (
+          <button className="onboarding-back" onClick={handleBack}>
             ← Zurück
           </button>
         )}
