@@ -87,6 +87,16 @@ pub(crate) const WHISPER_MODELS: &[ModelSpec] = &[
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
     },
     ModelSpec {
+        id: "whisper-large-v3-turbo-q5",
+        name: "Turbo — Whisper Large v3 Turbo (Q5)",
+        description: "Hohe Genauigkeit für Deutsch & Englisch bei kompaktem Speicherbedarf",
+        size_mb: 574,
+        min_bytes: 570_000_000,
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    },
+    ModelSpec {
         id: "whisper-medium",
         name: "Präzise — Whisper Medium",
         description: "Beste Qualität für lange Diktate und Fachsprache",
@@ -1041,5 +1051,67 @@ mod tests {
 
         assert_eq!(parse_df_available_bytes("Filesystem 1024-blocks Used Available Capacity Mounted on\n"), None);
         assert_eq!(parse_df_available_bytes(""), None);
+    }
+
+    #[test]
+    fn whisper_models_have_unique_ids_valid_checksums_and_sensible_size_bounds() {
+        let mut ids = HashSet::new();
+        let mut files = HashSet::new();
+        let mut bundled_ids = Vec::new();
+
+        for model in WHISPER_MODELS {
+            assert!(ids.insert(model.id), "duplicate whisper model id: {}", model.id);
+            assert!(files.insert(model.file), "duplicate whisper model file: {}", model.file);
+            assert_eq!(
+                model.sha256.len(),
+                64,
+                "invalid SHA-256 length for {}",
+                model.id
+            );
+            assert!(
+                model
+                    .sha256
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+                "non-lowercase-hex SHA-256 for {}",
+                model.id
+            );
+            assert!(model.size_mb > 0, "size_mb must be positive for {}", model.id);
+            assert!(model.min_bytes > 0, "min_bytes must be positive for {}", model.id);
+            assert!(
+                model.min_bytes <= u64::from(model.size_mb) * 1_000_000,
+                "min_bytes exceeds size_mb for {}",
+                model.id
+            );
+            if is_bundled(model) {
+                bundled_ids.push(model.id);
+            } else {
+                assert!(
+                    model.url.starts_with("https://"),
+                    "downloadable model {} must use https URL",
+                    model.id
+                );
+            }
+        }
+
+        assert_eq!(bundled_ids, vec![BUNDLED_WHISPER_ID]);
+    }
+
+    #[test]
+    fn whisper_large_v3_turbo_q5_is_registered_as_optional_download() {
+        let turbo = whisper_spec("whisper-large-v3-turbo-q5")
+            .expect("whisper-large-v3-turbo-q5 should be registered");
+        assert!(!is_bundled(turbo));
+        assert_eq!(turbo.file, "ggml-large-v3-turbo-q5_0.bin");
+        assert_eq!(turbo.size_mb, 574);
+        assert_eq!(turbo.min_bytes, 570_000_000);
+        assert_eq!(
+            turbo.url,
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
+        );
+        assert_eq!(
+            turbo.sha256,
+            "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+        );
     }
 }
