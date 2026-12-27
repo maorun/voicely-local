@@ -16,6 +16,8 @@ pub(crate) struct CustomAppCommand {
 enum VoiceCommandAction {
     OpenApp { app: String, is_custom: bool },
     PasteLast,
+    SetAutoPaste(bool),
+    ClearEditor,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -23,6 +25,8 @@ enum VoiceCommandAction {
 pub(crate) enum VoiceCommandResult {
     OpenedApp { message: String },
     PasteLast,
+    SetAutoPaste { enabled: bool },
+    ClearEditor,
 }
 
 /// Whisper capitalises and punctuates transcripts ("Öffne Mail."), so compare commands by words only.
@@ -55,6 +59,13 @@ fn resolve_voice_command(command: &str, custom_apps: &[CustomAppCommand]) -> Opt
         | "wiederhole letztes diktat"
         | "paste last dictation"
         | "repeat last dictation" => Some(VoiceCommandAction::PasteLast),
+        "auto-paste an" | "autopaste an" | "auto paste an" | "auto paste on" | "auto-paste on" => {
+            Some(VoiceCommandAction::SetAutoPaste(true))
+        }
+        "auto-paste aus" | "autopaste aus" | "auto paste aus" | "auto paste off" | "auto-paste off" => {
+            Some(VoiceCommandAction::SetAutoPaste(false))
+        }
+        "editor leeren" | "text leeren" | "clear editor" => Some(VoiceCommandAction::ClearEditor),
         _ => custom_apps
             .iter()
             .find(|entry| !normalized.is_empty() && normalized == normalize_voice_command(&entry.phrase))
@@ -69,6 +80,8 @@ pub(crate) fn execute_voice_command(
 ) -> Result<VoiceCommandResult, String> {
     match resolve_voice_command(&command, &custom_apps) {
         Some(VoiceCommandAction::PasteLast) => Ok(VoiceCommandResult::PasteLast),
+        Some(VoiceCommandAction::SetAutoPaste(enabled)) => Ok(VoiceCommandResult::SetAutoPaste { enabled }),
+        Some(VoiceCommandAction::ClearEditor) => Ok(VoiceCommandResult::ClearEditor),
         Some(VoiceCommandAction::OpenApp { app, is_custom }) => {
             if is_custom && (!app.ends_with(".app") || !std::path::Path::new(&app).is_dir()) {
                 return Err("Der konfigurierte App-Befehl verweist nicht auf ein lokales .app-Bundle.".into());
@@ -87,7 +100,7 @@ pub(crate) fn execute_voice_command(
             })
         }
         None => Err(
-            "Befehl nicht erkannt. Verfügbar sind Mail, Kalender, iTerm, Notizen, „Letztes Diktat einfügen“ und deine eigenen App-Befehle."
+            "Befehl nicht erkannt. Verfügbar sind Mail, Kalender, iTerm, Notizen, „Letztes Diktat einfügen“, „Auto-Paste an/aus“, „Editor leeren“ und deine eigenen App-Befehle."
                 .to_string(),
         ),
     }
@@ -494,5 +507,32 @@ mod tests {
         assert_eq!(resolve_voice_command("Paste last dictation.", &custom), Some(VoiceCommandAction::PasteLast));
         assert_eq!(resolve_voice_command("Repeat last dictation!", &custom), Some(VoiceCommandAction::PasteLast));
         assert_eq!(resolve_voice_command("Letztes Diktat löschen.", &custom), None);
+    }
+
+    #[test]
+    fn voice_commands_resolve_auto_paste_and_clear_editor_phrases() {
+        let custom = vec![CustomAppCommand {
+            phrase: "Öffne Notion".into(),
+            app_path: "/Applications/Notion.app".into(),
+        }];
+        assert_eq!(resolve_voice_command("Auto-Paste an", &custom), Some(VoiceCommandAction::SetAutoPaste(true)));
+        assert_eq!(resolve_voice_command("  Auto-Paste an! ", &custom), Some(VoiceCommandAction::SetAutoPaste(true)));
+        assert_eq!(resolve_voice_command("Autopaste an.", &custom), Some(VoiceCommandAction::SetAutoPaste(true)));
+        assert_eq!(resolve_voice_command("auto paste on", &custom), Some(VoiceCommandAction::SetAutoPaste(true)));
+        assert_eq!(resolve_voice_command("Auto-Paste on.", &custom), Some(VoiceCommandAction::SetAutoPaste(true)));
+
+        assert_eq!(resolve_voice_command("Auto-Paste aus", &custom), Some(VoiceCommandAction::SetAutoPaste(false)));
+        assert_eq!(resolve_voice_command("Autopaste aus.", &custom), Some(VoiceCommandAction::SetAutoPaste(false)));
+        assert_eq!(resolve_voice_command("auto paste off", &custom), Some(VoiceCommandAction::SetAutoPaste(false)));
+        assert_eq!(resolve_voice_command("Auto-Paste off!", &custom), Some(VoiceCommandAction::SetAutoPaste(false)));
+
+        assert_eq!(resolve_voice_command("Editor leeren", &custom), Some(VoiceCommandAction::ClearEditor));
+        assert_eq!(resolve_voice_command("Editor leeren.", &custom), Some(VoiceCommandAction::ClearEditor));
+        assert_eq!(resolve_voice_command("Text leeren!", &custom), Some(VoiceCommandAction::ClearEditor));
+        assert_eq!(resolve_voice_command("clear editor", &custom), Some(VoiceCommandAction::ClearEditor));
+
+        assert_eq!(resolve_voice_command("Auto-Paste umschalten", &custom), None);
+        assert_eq!(resolve_voice_command("Verlauf leeren", &custom), None);
+        assert_eq!(resolve_voice_command("clear history", &custom), None);
     }
 }
