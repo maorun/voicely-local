@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DictationEntry } from "../history";
@@ -157,5 +158,61 @@ describe("HistoryView clear unpinned action", () => {
     confirmSpy.mockReturnValueOnce(true);
     fireEvent.click(button);
     expect(onClearUnpinned).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HistoryView copy raw action", () => {
+  afterEach(() => {
+    cleanup();
+    vi.mocked(writeText).mockClear();
+  });
+
+  it("renders Roh kopieren only for entries whose raw transcript differs from text", () => {
+    const onStatus = vi.fn();
+    const entries: DictationEntry[] = [
+      {
+        id: "distinct",
+        createdAt: "2026-04-01T10:15:00.000Z",
+        text: "Bereinigter Text.",
+        raw: "bereinigter text",
+        language: "de",
+      },
+      {
+        id: "same",
+        createdAt: "2026-04-01T10:10:00.000Z",
+        text: "Unveränderter Text",
+        raw: "  Unveränderter Text  ",
+        language: "de",
+      },
+      {
+        id: "empty-raw",
+        createdAt: "2026-04-01T10:05:00.000Z",
+        text: "Ohne Rohtext",
+        raw: "   ",
+        language: "de",
+      },
+    ];
+
+    render(
+      <HistoryView
+        history={entries}
+        canPaste={false}
+        onOpen={() => undefined}
+        onPaste={() => undefined}
+        onRemove={() => undefined}
+        onTogglePin={() => undefined}
+        onClearUnpinned={() => undefined}
+        onClearAll={() => undefined}
+        onStatus={onStatus}
+      />,
+    );
+
+    const rawButtons = screen.getAllByRole("button", { name: "Roh kopieren" });
+    expect(rawButtons).toHaveLength(1);
+
+    fireEvent.click(rawButtons[0]);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith("bereinigter text");
+    expect(onStatus).toHaveBeenCalledWith("Roh-Transkript kopiert");
   });
 });

@@ -58,15 +58,6 @@ No open entry.
 - **Goal:** Add fixed allowlist voice commands in German and English ("Auto-Paste an", "Auto-Paste aus", "Editor leeren", "auto paste on", "auto paste off", "clear editor") handled locally without shell execution.
 - **Acceptance test:** Rust unit tests in `src-tauri/src/paste.rs` resolve all 6 phrases to typed actions and reject unknown phrases.
 
-### Allow copying the raw transcript from any history entry
-
-- **Rank:** Feature model. Total 21/40 (dictation 3, privacy 8, harmony 6, safety 4). Effort S. Estimate.
-- **Area:** history, ui.
-- **Location:** `src/views/HistoryView.tsx`, `src/history.test.ts`.
-- **Problem:** Each history entry stores both `text` and `raw`, but `HistoryView` only allows copying `text`. Users who want the unedited Whisper output must open the entry in the editor first.
-- **Goal:** Add a compact "Roh kopieren" button on history entries where `raw.trim()` differs from `text.trim()` so the user can copy the raw transcript in one click.
-- **Acceptance test:** A helper test returns `true` only when `raw` is non-empty and differs from `text`.
-
 ## Priority 4
 
 ### Support Whisper Large v3 Turbo quantized model as an optional download

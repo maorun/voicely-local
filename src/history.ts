@@ -223,6 +223,14 @@ export function hasRecordingDuration(
   );
 }
 
+// True only when raw is a non-empty string that differs from text after trimming.
+export function hasDistinctRawTranscript(entry: Pick<DictationEntry, "text" | "raw">): boolean {
+  if (typeof entry.raw !== "string") return false;
+  const raw = entry.raw.trim();
+  const text = typeof entry.text === "string" ? entry.text.trim() : "";
+  return raw.length > 0 && raw !== text;
+}
+
 function median(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
