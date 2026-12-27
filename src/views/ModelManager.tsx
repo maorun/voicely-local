@@ -16,6 +16,7 @@ type ModelManagerProps = {
   onTextModelIdleMinutesChange: (minutes: TextModelIdleMinutes) => void;
   whisperIdleMinutes: TextModelIdleMinutes;
   onWhisperIdleMinutesChange: (minutes: TextModelIdleMinutes) => void;
+  open?: boolean;
 };
 
 /** Renders the Whisper and local text model sections of the settings. */
@@ -27,6 +28,7 @@ export default function ModelManager({
   onTextModelIdleMinutesChange,
   whisperIdleMinutes,
   onWhisperIdleMinutesChange,
+  open,
 }: ModelManagerProps) {
   const {
     textModels,
@@ -96,7 +98,7 @@ export default function ModelManager({
           </div>
         </section>
       )}
-      <details>
+      <details open={open}>
         <summary>
           Transkriptionsqualität <span>⌄</span>
         </summary>
@@ -207,7 +209,7 @@ export default function ModelManager({
           Whisper-Modell entladen
         </button>
       </details>
-      <details>
+      <details open={open}>
         <summary>
           Lokale Schreibmodelle <span>⌄</span>
         </summary>

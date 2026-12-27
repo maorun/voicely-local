@@ -22,11 +22,12 @@ interface VoiceCommandsSettingsProps {
   onEditCustomCommand: (index: number, command: CustomAppCommand) => void;
   onCancelEditCustomCommand: () => void;
   onSetCommandEditDraft: (command: CustomAppCommand) => void;
+  open?: boolean;
 }
 
 export default function VoiceCommandsSettings(props: VoiceCommandsSettingsProps) {
   return (
-    <details>
+    <details open={props.open}>
       <summary>
         Sprachbefehle <span>⌄</span>
       </summary>
