@@ -47,4 +47,39 @@ describe("whisperActionPresentation", () => {
       },
     );
   });
+
+  it("meldet Download und Aktivierung für Whisper Large v3 Turbo (Q5)", () => {
+    const turboId = "whisper-large-v3-turbo-q5";
+    const turboName = "Turbo — Whisper Large v3 Turbo (Q5)";
+
+    expect(whisperActionPresentation(turboId, turboName, false, false, null)).toEqual({
+      acting: false,
+      downloading: false,
+      buttonLabel: "Herunterladen",
+      statusMessage: null,
+    });
+
+    const downloadAction: WhisperAction = { modelId: turboId, kind: "download" };
+    expect(whisperActionPresentation(turboId, turboName, false, false, downloadAction)).toEqual({
+      acting: true,
+      downloading: true,
+      buttonLabel: "Abbrechen",
+      statusMessage: `${turboName}: Download wird vorbereitet …`,
+    });
+
+    const activateAction: WhisperAction = { modelId: turboId, kind: "activate" };
+    expect(whisperActionPresentation(turboId, turboName, true, false, activateAction)).toEqual({
+      acting: true,
+      downloading: false,
+      buttonLabel: "Wird aktiviert …",
+      statusMessage: `${turboName} wird geprüft und aktiviert …`,
+    });
+
+    expect(whisperActionPresentation(turboId, turboName, true, true, null)).toEqual({
+      acting: false,
+      downloading: false,
+      buttonLabel: "Aktiv",
+      statusMessage: null,
+    });
+  });
 });

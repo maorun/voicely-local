@@ -35,15 +35,6 @@ No open entry.
 
 ## Priority 4
 
-### Support Whisper Large v3 Turbo quantized model as an optional download
-
-- **Rank:** Feature model. Total 20/40 (dictation 8, privacy 7, harmony 3, safety 2). Effort M. Estimate.
-- **Area:** whisper, worker, packaging.
-- **Location:** `src-tauri/src/models.rs` (`WHISPER_MODELS`), `src/views/ModelManager.tsx`, `src/whisperModels.test.ts`.
-- **Problem:** The most accurate Whisper option is Whisper Medium (1.5 GB). Apple Silicon Macs can run `ggml-large-v3-turbo-q5_0.bin` (~574 MB) with higher German and English accuracy at comparable speed.
-- **Goal:** Add `whisper-large-v3-turbo-q5` with its pinned Hugging Face URL, expected size and SHA-256 checksum to `WHISPER_MODELS` as an explicit user download, keeping Whisper Small as the bundled default.
-- **Acceptance test:** Unit tests in `src-tauri/src/models.rs` and `src/whisperModels.test.ts` validate the model entry's pinned SHA-256 format, size bounds and download/activate presentation.
-
 ### Resample and downmix non-16 kHz or stereo WAV files before local transcription
 
 - **Rank:** Feature model. Total 19/40 (dictation 5, privacy 8, harmony 4, safety 2). Effort M. Estimate.
