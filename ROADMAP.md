@@ -31,14 +31,7 @@ No open entry.
 
 ## Priority 3
 
-### Add a search input to filter settings sections
-
-- **Rank:** Feature model. Total 23/40 (dictation 4, privacy 9, harmony 5, safety 5). Effort S. Estimate.
-- **Area:** settings, ui.
-- **Location:** `src/views/SettingsView.tsx`, `src/styles.css`.
-- **Problem:** `SettingsView.tsx` holds many collapsible sections (voice commands, models, shortcuts, audio, dictionary, profiles, actions, Hindsight, retention, vocabulary, backup). Finding one option takes multiple clicks.
-- **Goal:** Add a lightweight local filter input at the top of `SettingsView.tsx` that matches section titles and keywords, auto-opening matching `<details>` panels and hiding non-matching ones.
-- **Acceptance test:** A unit test of the section-matching helper matches German and English keywords (for example "Mikrofon", "Auto-Paste", "Wörterbuch") to the matching section keys.
+No open entry.
 
 ## Priority 4
 
