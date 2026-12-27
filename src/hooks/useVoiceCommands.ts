@@ -20,7 +20,11 @@ import type { useDictation } from "./useDictation";
 import type { useShortcutRegistrations } from "./useShortcutRegistrations";
 
 type TranscriptionResponse = { text: string; language: string };
-type VoiceCommandResult = { kind: "openedApp"; message: string } | { kind: "pasteLast" };
+type VoiceCommandResult =
+  | { kind: "openedApp"; message: string }
+  | { kind: "pasteLast" }
+  | { kind: "setAutoPaste"; enabled: boolean }
+  | { kind: "clearEditor" };
 
 /** Owns the voice command recording, the command shortcut editor and the custom app commands. */
 export function useVoiceCommands({
@@ -54,6 +58,9 @@ export function useVoiceCommands({
     | "stopRef"
     | "setRecording"
     | "pasteHistoryText"
+    | "setText"
+    | "setRaw"
+    | "setSelection"
   >;
   registrations: ReturnType<typeof useShortcutRegistrations>;
   commandShortcutActionRef: MutableRefObject<(state: ShortcutState) => void>;
@@ -65,6 +72,9 @@ export function useVoiceCommands({
     stopRef,
     setRecording,
     pasteHistoryText,
+    setText,
+    setRaw,
+    setSelection,
   } = dictation;
   const { setCommandShortcut, commandShortcutRegistration } = registrations;
   const [capturingCommandShortcut, setCapturingCommandShortcut] = useState(false);
@@ -76,9 +86,17 @@ export function useVoiceCommands({
   const historyRef = useRef(history);
   const accessibilityGrantedRef = useRef(accessibilityGranted);
   const pasteHistoryTextRef = useRef(pasteHistoryText);
+  const updateRef = useRef(update);
+  const setTextRef = useRef(setText);
+  const setRawRef = useRef(setRaw);
+  const setSelectionRef = useRef(setSelection);
   historyRef.current = history;
   accessibilityGrantedRef.current = accessibilityGranted;
   pasteHistoryTextRef.current = pasteHistoryText;
+  updateRef.current = update;
+  setTextRef.current = setText;
+  setRawRef.current = setRaw;
+  setSelectionRef.current = setSelection;
   // An import changes the saved shortcut, so the draft follows it.
   useEffect(() => setCommandShortcutDraft(settings.commandShortcut), [settings.commandShortcut]);
   const stopCommand = useCallback(async () => {
@@ -128,6 +146,22 @@ export function useVoiceCommands({
         } else if (outcome.status === "pasted") {
           setToast({ title: "Befehl ausgeführt", subtitle: output });
         }
+      } else if (result.kind === "setAutoPaste") {
+        if (result.enabled && !accessibilityGrantedRef.current) {
+          setStatus(
+            "Auto-Paste benötigt Bedienungshilfen — bitte erlaube Voicely den Zugriff in den Systemeinstellungen.",
+          );
+        } else {
+          updateRef.current("autoPasteEnabled", result.enabled);
+          setStatus(result.enabled ? "Auto-Paste aktiviert." : "Auto-Paste deaktiviert.");
+          setToast({ title: "Befehl ausgeführt", subtitle: output });
+        }
+      } else if (result.kind === "clearEditor") {
+        setTextRef.current("");
+        setRawRef.current("");
+        setSelectionRef.current(null);
+        setStatus("Editor geleert.");
+        setToast({ title: "Befehl ausgeführt", subtitle: output });
       } else {
         setStatus(result.message);
         setToast({ title: "Befehl ausgeführt", subtitle: output });

@@ -49,15 +49,6 @@ No open entry.
 - **Goal:** Add a lightweight local filter input at the top of `SettingsView.tsx` that matches section titles and keywords, auto-opening matching `<details>` panels and hiding non-matching ones.
 - **Acceptance test:** A unit test of the section-matching helper matches German and English keywords (for example "Mikrofon", "Auto-Paste", "Wörterbuch") to the matching section keys.
 
-### Add built-in voice commands to toggle auto-paste and clear the editor
-
-- **Rank:** Feature model. Total 22/40 (dictation 5, privacy 8, harmony 5, safety 4). Effort S. Estimate.
-- **Area:** feature, voice-commands, settings.
-- **Location:** `src-tauri/src/paste.rs` (`resolve_voice_command`), `src/hooks/useVoiceCommands.ts`, `src/VoiceCommandsSettings.tsx`, `src/App.tsx`.
-- **Problem:** Voice commands support opening apps and pasting the last dictation, but cannot toggle auto-paste or clear the editor hands-free.
-- **Goal:** Add fixed allowlist voice commands in German and English ("Auto-Paste an", "Auto-Paste aus", "Editor leeren", "auto paste on", "auto paste off", "clear editor") handled locally without shell execution.
-- **Acceptance test:** Rust unit tests in `src-tauri/src/paste.rs` resolve all 6 phrases to typed actions and reject unknown phrases.
-
 ## Priority 4
 
 ### Support Whisper Large v3 Turbo quantized model as an optional download
