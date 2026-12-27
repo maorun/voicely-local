@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DictationEntry } from "../history";
+import { HISTORY_PAGE_SIZE, type DictationEntry } from "../history";
 import HistoryView from "./HistoryView";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -214,5 +215,106 @@ describe("HistoryView copy raw action", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith("bereinigter text");
     expect(onStatus).toHaveBeenCalledWith("Roh-Transkript kopiert");
+  });
+});
+
+function makeManyEntries(count: number): DictationEntry[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `entry-${index + 1}`,
+    createdAt: new Date(Date.UTC(2026, 3, 1, 12, 0) - index * 60_000).toISOString(),
+    text: `Eintrag ${index + 1} ${index % 2 === 0 ? "deutsch" : "english"}`,
+    raw: `eintrag ${index + 1}`,
+    language: index % 2 === 0 ? "de" : "en",
+    pinned: index < 35,
+  }));
+}
+
+describe("HistoryView pagination", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  const renderPaginationView = (history: DictationEntry[]) =>
+    render(
+      <HistoryView
+        history={history}
+        canPaste={false}
+        onOpen={() => undefined}
+        onPaste={() => undefined}
+        onRemove={() => undefined}
+        onTogglePin={() => undefined}
+        onClearUnpinned={() => undefined}
+        onClearAll={() => undefined}
+        onStatus={() => undefined}
+      />,
+    );
+
+  it("renders the first 30 entries initially and loads 30 more on each click", () => {
+    const entries = makeManyEntries(65);
+    const { container } = renderPaginationView(entries);
+
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(HISTORY_PAGE_SIZE);
+    const firstMore = screen.getByRole("button", { name: "Mehr anzeigen (35 weitere)" });
+    fireEvent.click(firstMore);
+
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(60);
+    const secondMore = screen.getByRole("button", { name: "Mehr anzeigen (5 weitere)" });
+    fireEvent.click(secondMore);
+
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(65);
+    expect(screen.queryByRole("button", { name: /Mehr anzeigen/ })).toBeNull();
+  });
+
+  it("resets the visible count to 30 when search, pinnedOnly, or languageFilter changes", () => {
+    const entries = makeManyEntries(70);
+    const { container } = renderPaginationView(entries);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mehr anzeigen (40 weitere)" }));
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(60);
+
+    const searchInput = screen.getByPlaceholderText("Diktate lokal durchsuchen …");
+    fireEvent.change(searchInput, { target: { value: "Eintrag" } });
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(screen.getByRole("button", { name: "Mehr anzeigen (40 weitere)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mehr anzeigen (40 weitere)" }));
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(60);
+
+    const pinnedCheckbox = screen.getByLabelText("Nur angeheftete");
+    fireEvent.click(pinnedCheckbox);
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(screen.getByRole("button", { name: "Mehr anzeigen (5 weitere)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mehr anzeigen (5 weitere)" }));
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(35);
+
+    fireEvent.click(pinnedCheckbox);
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(HISTORY_PAGE_SIZE);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mehr anzeigen (40 weitere)" }));
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(60);
+
+    const languageSelect = screen.getByLabelText("Nach Sprache filtern");
+    fireEvent.change(languageSelect, { target: { value: "de" } });
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(screen.getByRole("button", { name: "Mehr anzeigen (5 weitere)" })).toBeTruthy();
+  });
+
+  it("exports all matching filtered entries even when the list is paginated", () => {
+    const invokeMock = vi.mocked(invoke);
+    invokeMock.mockResolvedValueOnce(true);
+    const entries = makeManyEntries(45);
+    const { container } = renderPaginationView(entries);
+
+    expect(container.querySelectorAll("article.history-entry")).toHaveLength(HISTORY_PAGE_SIZE);
+    fireEvent.click(screen.getByRole("button", { name: "Als JSON exportieren" }));
+
+    expect(invokeMock).toHaveBeenCalledWith(
+      "export_history_file",
+      expect.objectContaining({ format: "json" }),
+    );
+    const payload = invokeMock.mock.calls[0][1] as { content: string };
+    expect(JSON.parse(payload.content)).toHaveLength(45);
   });
 });

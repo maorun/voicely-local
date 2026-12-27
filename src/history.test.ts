@@ -9,9 +9,11 @@ import {
   filterHistory,
   hasDistinctRawTranscript,
   hasRecordingDuration,
+  HISTORY_PAGE_SIZE,
   historyLanguages,
   loadHistory,
   normalizeRetention,
+  paginateHistory,
   parseRetentionDraft,
   removeHistoryEntry,
   removeUnpinnedEntries,
@@ -596,5 +598,60 @@ describe("hasDistinctRawTranscript", () => {
     expect(
       hasDistinctRawTranscript({ text: "Hallo Welt", raw: undefined as unknown as string }),
     ).toBe(false);
+  });
+});
+
+describe("paginateHistory", () => {
+  it("returns all entries when the list is empty or within the page size", () => {
+    expect(paginateHistory([], HISTORY_PAGE_SIZE)).toEqual({
+      items: [],
+      remaining: 0,
+      hasMore: false,
+    });
+    const small = Array.from({ length: HISTORY_PAGE_SIZE }, (_, index) => entry(`e${index}`, 0));
+    const page = paginateHistory(small, HISTORY_PAGE_SIZE);
+    expect(page.items).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(page.remaining).toBe(0);
+    expect(page.hasMore).toBe(false);
+  });
+
+  it("slices to visibleCount and reports remaining count and hasMore", () => {
+    const entries = Array.from({ length: 65 }, (_, index) => entry(`e${index}`, 0));
+    const first = paginateHistory(entries, HISTORY_PAGE_SIZE);
+    expect(first.items).toHaveLength(30);
+    expect(first.items[0].id).toBe("e0");
+    expect(first.items[29].id).toBe("e29");
+    expect(first.remaining).toBe(35);
+    expect(first.hasMore).toBe(true);
+
+    const second = paginateHistory(entries, HISTORY_PAGE_SIZE * 2);
+    expect(second.items).toHaveLength(60);
+    expect(second.remaining).toBe(5);
+    expect(second.hasMore).toBe(true);
+
+    const third = paginateHistory(entries, HISTORY_PAGE_SIZE * 3);
+    expect(third.items).toHaveLength(65);
+    expect(third.remaining).toBe(0);
+    expect(third.hasMore).toBe(false);
+  });
+
+  it("falls back for invalid counts and floors fractions without mutating input", () => {
+    const entries = Array.from({ length: 40 }, (_, index) => entry(`e${index}`, 0));
+    expect(paginateHistory(entries, 0)).toEqual({
+      items: entries.slice(0, HISTORY_PAGE_SIZE),
+      remaining: 10,
+      hasMore: true,
+    });
+    expect(paginateHistory(entries, -5).items).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(paginateHistory(entries, Number.NaN).items).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(paginateHistory(entries, Number.POSITIVE_INFINITY).items).toHaveLength(
+      HISTORY_PAGE_SIZE,
+    );
+    expect(paginateHistory(entries, 12.9)).toEqual({
+      items: entries.slice(0, 12),
+      remaining: 28,
+      hasMore: true,
+    });
+    expect(entries).toHaveLength(40);
   });
 });
